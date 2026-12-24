@@ -1,4 +1,5 @@
-# balatro / canvas-renderer / openworld / looper のユニットテスト (vitest) と atom-watch のテスト (pytest)。
+# balatro / canvas-renderer / openworld / looper のユニットテスト (vitest) と atom-watch のテスト (pytest)、
+# js-engine のテスト (cargo test)。
 # PR を出したときと、main に push したときに実行する。
 
 name: Test
@@ -11,6 +12,7 @@ on:
       - 'openworld/**'
       - 'looper/**'
       - 'atom-watch/**'
+      - 'js-engine/**'
       - '.github/workflows/test.yml'
   push:
     branches: [main]
@@ -20,6 +22,7 @@ on:
       - 'openworld/**'
       - 'looper/**'
       - 'atom-watch/**'
+      - 'js-engine/**'
 
 concurrency:
   group: test-${{ github.ref }}
@@ -110,3 +113,15 @@ jobs:
 
       - name: Build atom-watch image
         run: docker build -t atom-watch atom-watch
+
+  js-engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: js-engine
+    steps:
+      - uses: actions/checkout@v4
+
+      # Rust は ubuntu-latest に最初から入っている
+      - name: Run js-engine tests
+        run: cargo test --locked
