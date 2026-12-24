@@ -134,3 +134,8 @@ fn 字句解析のエラーも返す() {
         }))
     );
 }
+
+#[test]
+fn エラーが複数あるときは先にあるほうを返す() {
+    assert_eq!(unexpected("1 2 @"), (TokenKind::Number(2.0), 2));
+}
