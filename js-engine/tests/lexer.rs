@@ -71,7 +71,7 @@ fn eofの後も何度でもeofを返す() {
 #[test]
 fn 複数桁の整数と小数を読める() {
     assert_eq!(kinds("123"), [Number(123.0), Eof]);
-    assert_eq!(kinds("3.14"), [Number(3.14), Eof]);
+    assert_eq!(kinds("3.25"), [Number(3.25), Eof]);
 }
 
 #[test]
