@@ -9,6 +9,7 @@ looper/dist/
 looper/node_modules/
 screen-translator/.build/
 screen-translator/build/
+js-engine/target/
 
 # macOS
 .DS_Store
