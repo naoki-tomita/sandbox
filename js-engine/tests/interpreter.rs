@@ -24,6 +24,7 @@ fn 優先順位と括弧に従って計算する() {
     assert_eq!(run("1 + 2 * 3"), Value::Number(7.0));
     assert_eq!(run("(1 + 2) * 3"), Value::Number(9.0));
     assert_eq!(run("10 - 3 - 2"), Value::Number(5.0));
+    assert_eq!(run("2 * (1 + 2 * 3)"), Value::Number(14.0));
 }
 
 #[test]
