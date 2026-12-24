@@ -7,8 +7,11 @@ JavaScript を実行するインタプリタ。仕組みを学ぶために、外
 ```
 
 - `src/lexer.rs` — 文字列をトークンに区切る
-- `src/main.rs` — 引数のコードを読み、いまはトークンを表示する
+- `src/ast.rs` — AST の型。S 式で表示できる
+- `src/parser.rs` — トークンから AST を作る
+- `src/main.rs` — 引数のコードを読み、いまは AST を S 式で表示する
 - `tests/lexer.rs` — 字句解析器の仕様を表すテスト
+- `tests/parser.rs` — 構文解析器の仕様を表すテスト
 
 ```sh
 cargo test
