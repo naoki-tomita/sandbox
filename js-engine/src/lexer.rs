@@ -73,7 +73,7 @@ impl Lexer {
             _ => return Err(LexError::UnexpectedChar { ch, pos: self.pos }),
         };
         // ここに来るのは 1 文字の記号だけ
-        self.pos += 1;
+        self.advance();
         Ok(kind)
     }
 
@@ -81,7 +81,7 @@ impl Lexer {
         let start = self.pos;
         self.skip_digits();
         if self.peek(0) == Some('.') {
-            self.pos += 1;
+            self.advance();
             self.skip_digits();
         }
         let text: String = self.chars[start..self.pos].iter().collect();
@@ -91,7 +91,7 @@ impl Lexer {
 
     fn skip_digits(&mut self) {
         while self.is_digit(0) {
-            self.pos += 1;
+            self.advance();
         }
     }
 
@@ -101,9 +101,14 @@ impl Lexer {
         while let Some(ch) = self.peek(0).filter(|ch| ch.is_whitespace()) {
             // JS が改行として扱う 4 文字
             newline |= matches!(ch, '\n' | '\r' | '\u{2028}' | '\u{2029}');
-            self.pos += 1;
+            self.advance();
         }
         newline
+    }
+
+    /// 1 文字進む。`pos` を書き換えるのはここだけ。
+    fn advance(&mut self) {
+        self.pos += 1;
     }
 
     /// 位置を進めずに、`offset` 文字先を見る。
