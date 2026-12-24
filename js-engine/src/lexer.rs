@@ -98,7 +98,9 @@ impl Lexer {
     /// 空白を読み飛ばし、その中に改行があったかを返す。
     fn skip_whitespace(&mut self) -> bool {
         let mut newline = false;
-        while let Some(ch) = self.peek(0).filter(|ch| ch.is_whitespace()) {
+        while let Some(ch) = self.peek(0)
+            && ch.is_whitespace()
+        {
             // JS が改行として扱う 4 文字
             newline |= matches!(ch, '\n' | '\r' | '\u{2028}' | '\u{2029}');
             self.advance();
