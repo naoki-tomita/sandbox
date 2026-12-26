@@ -69,12 +69,15 @@ impl Lexer {
             '0'..='9' => return Ok(self.read_number()),
             // `.5` のように、すぐ後ろが数字のときだけ数値になる
             '.' if self.is_digit(1) => return Ok(self.read_number()),
+            _ if is_name_start(ch) => return Ok(self.read_name()),
             '+' => TokenKind::Plus,
             '-' => TokenKind::Minus,
             '*' => TokenKind::Star,
             '/' => TokenKind::Slash,
             '(' => TokenKind::LParen,
             ')' => TokenKind::RParen,
+            '=' => TokenKind::Equal,
+            ';' => TokenKind::Semicolon,
             _ => return Err(LexError::UnexpectedChar { ch, pos: self.pos }),
         };
         // ここに来るのは 1 文字の記号だけ
@@ -92,6 +95,19 @@ impl Lexer {
         let text: String = self.chars[start..self.pos].iter().collect();
         // 数字と小数点 1 つだけで、数字は必ず 1 つ以上あるので失敗しない
         TokenKind::Number(text.parse().expect("数値として読める文字列"))
+    }
+
+    /// 変数名かキーワードを読む。
+    fn read_name(&mut self) -> TokenKind {
+        let start = self.pos;
+        while self.peek(0).is_some_and(is_name_part) {
+            self.advance();
+        }
+        let name: String = self.chars[start..self.pos].iter().collect();
+        match name.as_str() {
+            "let" => TokenKind::Let,
+            _ => TokenKind::Identifier(name),
+        }
     }
 
     fn skip_digits(&mut self) {
@@ -126,4 +142,14 @@ impl Lexer {
     fn is_digit(&self, offset: usize) -> bool {
         self.peek(offset).is_some_and(|ch| ch.is_ascii_digit())
     }
+}
+
+/// 名前の 1 文字目に使える文字か。日本語なども使える。
+fn is_name_start(ch: char) -> bool {
+    ch.is_alphabetic() || ch == '_' || ch == '$'
+}
+
+/// 名前の 2 文字目以降に使える文字か。1 文字目と違い、数字も使える。
+fn is_name_part(ch: char) -> bool {
+    is_name_start(ch) || ch.is_numeric()
 }
