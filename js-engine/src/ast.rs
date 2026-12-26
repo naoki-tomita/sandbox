@@ -2,20 +2,9 @@
 
 use std::fmt;
 
-/// 文。プログラムは文の並びになる。
-#[derive(Debug, Clone, PartialEq)]
-pub enum Stmt {
-    /// `let x = 1`。`let x` のように初期値がなければ `init` は `None`
-    Let { name: String, init: Option<Expr> },
-    /// 式だけの文
-    Expr(Expr),
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Number(f64),
-    /// 変数の参照
-    Identifier(String),
     /// 値を 1 つ取る演算子。`-1` など
     Unary {
         op: UnaryOp,
@@ -43,26 +32,11 @@ pub enum BinaryOp {
     Div,
 }
 
-/// S 式で表示する。`let x = 1` は `(let x 1)` になる。
-impl fmt::Display for Stmt {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Stmt::Let { name, init: None } => write!(f, "(let {name})"),
-            Stmt::Let {
-                name,
-                init: Some(init),
-            } => write!(f, "(let {name} {init})"),
-            Stmt::Expr(expr) => write!(f, "{expr}"),
-        }
-    }
-}
-
 /// S 式で表示する。`1 + 2 * 3` は `(+ 1 (* 2 3))` になる。
 impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             Expr::Number(n) => write!(f, "{n}"),
-            Expr::Identifier(name) => write!(f, "{name}"),
             Expr::Unary { op, operand } => write!(f, "({op} {operand})"),
             Expr::Binary { op, left, right } => write!(f, "({op} {left} {right})"),
         }
