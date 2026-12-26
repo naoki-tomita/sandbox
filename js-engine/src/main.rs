@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use js_engine::interpreter::eval;
+use js_engine::interpreter::Interpreter;
 use js_engine::parser::parse;
 
 /// 引数のコードを実行し、結果を表示する。
@@ -10,14 +10,14 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
 
-    let expr = match parse(&source) {
-        Ok(expr) => expr,
+    let program = match parse(&source) {
+        Ok(program) => program,
         Err(error) => {
             eprintln!("構文エラー: {error:?}");
             return ExitCode::FAILURE;
         }
     };
-    match eval(&expr) {
+    match Interpreter::new().run(&program) {
         Ok(value) => {
             println!("{value}");
             ExitCode::SUCCESS

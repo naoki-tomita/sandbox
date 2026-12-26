@@ -1,6 +1,6 @@
 //! 構文解析器。トークンを読んで AST を作る。
 
-use crate::ast::{BinaryOp, Expr, UnaryOp};
+use crate::ast::{BinaryOp, Expr, Stmt, UnaryOp};
 use crate::lexer::{LexError, Lexer, Token, TokenKind};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -9,6 +9,8 @@ pub enum ParseError {
     Lex(LexError),
     /// 文法上、そこに来られないトークン。途中で終わったときは `Eof` になる
     UnexpectedToken(Token),
+    /// 同じ名前の変数を 2 回宣言した。トークンは 2 回目の変数名
+    AlreadyDeclared(Token),
 }
 
 impl From<LexError> for ParseError {
@@ -17,12 +19,13 @@ impl From<LexError> for ParseError {
     }
 }
 
-/// ソース全体を 1 つの式として読む。
-pub fn parse(source: &str) -> Result<Expr, ParseError> {
+/// ソース全体を文の並びとして読む。
+pub fn parse(source: &str) -> Result<Vec<Stmt>, ParseError> {
+    // TODO: いまは 1 つの式しか読めない
     let mut parser = Parser::new(source)?;
     let expr = parser.parse_expr(0)?;
     parser.expect(TokenKind::Eof)?;
-    Ok(expr)
+    Ok(vec![Stmt::Expr(expr)])
 }
 
 struct Parser {

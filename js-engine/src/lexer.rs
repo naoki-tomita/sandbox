@@ -3,12 +3,17 @@
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
     Number(f64),
+    /// 変数名など
+    Identifier(String),
+    Let,
     Plus,
     Minus,
     Star,
     Slash,
     LParen,
     RParen,
+    Equal,
+    Semicolon,
     /// ソースの終わり
     Eof,
 }

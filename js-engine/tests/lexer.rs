@@ -86,6 +86,42 @@ fn 負の数は符号と数値の2つに分かれる() {
     assert_eq!(kinds("1 -2"), [Number(1.0), Minus, Number(2.0), Eof]);
 }
 
+// --- 名前とキーワード ---
+
+#[test]
+fn 変数名を読める() {
+    assert_eq!(
+        kinds("x foo_1 $ 値"),
+        [
+            Identifier("x".into()),
+            Identifier("foo_1".into()),
+            Identifier("$".into()),
+            Identifier("値".into()),
+            Eof
+        ]
+    );
+}
+
+#[test]
+fn letはキーワードになる() {
+    assert_eq!(
+        kinds("let x = 1;"),
+        [
+            Let,
+            Identifier("x".into()),
+            Equal,
+            Number(1.0),
+            Semicolon,
+            Eof
+        ]
+    );
+}
+
+#[test]
+fn letで始まる長い名前は変数名になる() {
+    assert_eq!(kinds("letter"), [Identifier("letter".into()), Eof]);
+}
+
 // --- 位置と改行 ---
 
 #[test]
@@ -144,8 +180,8 @@ fn 知らない文字は位置つきのエラーになる() {
         Err(LexError::UnexpectedChar { ch: '@', pos: 4 })
     );
     assert_eq!(
-        tokenize("1 + あ"),
-        Err(LexError::UnexpectedChar { ch: 'あ', pos: 4 })
+        tokenize("1 + 、"),
+        Err(LexError::UnexpectedChar { ch: '、', pos: 4 })
     );
 }
 
