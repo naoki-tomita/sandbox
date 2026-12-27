@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>NEST BREAKER</title>
+</head>
+<body>
+  <canvas></canvas>
+
+  <div id="status" hidden>
+    <div id="hp" role="img"></div>
+    <div id="nests"></div>
+  </div>
+
+  <div id="dialog">
+    <div class="panel">
+      <h1 id="heading">NEST BREAKER</h1>
+      <p id="message">敵が湧き出す 4 つの巣を、ぜんぶ壊そう。</p>
+      <dl>
+        <dt>キーボード</dt><dd>WASD / 矢印で移動、Space で攻撃</dd>
+        <dt>マウス</dt><dd>クリックで攻撃</dd>
+        <dt>タッチ</dt><dd>左半分をドラッグで移動、右半分で攻撃</dd>
+      </dl>
+      <button id="start" type="button">はじめる</button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

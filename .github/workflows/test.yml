@@ -1,4 +1,4 @@
-# balatro / canvas-renderer / openworld / looper のユニットテスト (vitest) と atom-watch のテスト (pytest)、
+# balatro / canvas-renderer / openworld / looper / nest-breaker のユニットテスト (vitest) と atom-watch のテスト (pytest)、
 # js-engine のテスト (cargo test)。
 # PR を出したときと、main に push したときに実行する。
 
@@ -11,6 +11,7 @@ on:
       - 'canvas-renderer/**'
       - 'openworld/**'
       - 'looper/**'
+      - 'nest-breaker/**'
       - 'atom-watch/**'
       - 'js-engine/**'
       - '.github/workflows/test.yml'
@@ -21,6 +22,7 @@ on:
       - 'canvas-renderer/**'
       - 'openworld/**'
       - 'looper/**'
+      - 'nest-breaker/**'
       - 'atom-watch/**'
       - 'js-engine/**'
 
@@ -46,6 +48,7 @@ jobs:
             canvas-renderer/package-lock.json
             openworld/package-lock.json
             looper/package-lock.json
+            nest-breaker/package-lock.json
 
       - name: Install Balatro dependencies
         run: npm ci
@@ -86,6 +89,14 @@ jobs:
       - name: Run looper unit tests
         run: npm test
         working-directory: looper
+
+      - name: Install nest-breaker dependencies
+        run: npm ci
+        working-directory: nest-breaker
+
+      - name: Run nest-breaker unit tests
+        run: npm test
+        working-directory: nest-breaker
 
   atom-watch:
     runs-on: ubuntu-latest

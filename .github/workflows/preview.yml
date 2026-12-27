@@ -38,6 +38,7 @@ jobs:
             openworld/package-lock.json
             jc-harmonizer/package-lock.json
             looper/package-lock.json
+            nest-breaker/package-lock.json
 
       - name: Install Balatro dependencies
         run: npm ci
@@ -93,6 +94,15 @@ jobs:
         run: npm run build -- --base=/looper/
         working-directory: looper
 
+      - name: Install nest-breaker dependencies
+        run: npm ci
+        working-directory: nest-breaker
+
+      # 同上: /sandbox/nest-breaker/ をルート配信用の /nest-breaker/ に上書き
+      - name: Build nest-breaker
+        run: npm run build -- --base=/nest-breaker/
+        working-directory: nest-breaker
+
       - name: Assemble site
         run: |
           mkdir -p _site
@@ -103,6 +113,7 @@ jobs:
           cp -r openworld/dist _site/openworld
           cp -r jc-harmonizer/dist _site/jc-harmonizer
           cp -r looper/dist _site/looper
+          cp -r nest-breaker/dist _site/nest-breaker
 
       - name: Deploy to Cloudflare Pages
         id: deploy
