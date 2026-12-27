@@ -75,6 +75,7 @@ impl Interpreter {
                 let right = self.eval(right)?;
                 Ok(eval_binary(*op, left, right))
             }
+            Expr::Assign { .. } => todo!("変数への代入"),
         }
     }
 }
