@@ -17,5 +17,5 @@ JavaScript を実行するインタプリタ。仕組みを学ぶために、外
 
 ```sh
 cargo test
-cargo run -- '1 + 2 * 3'
+cargo run -- 'let x = 1; x + 2'
 ```
