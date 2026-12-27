@@ -1,5 +1,7 @@
 fps/dist/
 fps/node_modules/
+nest-breaker/dist/
+nest-breaker/node_modules/
 openworld/dist/
 openworld/node_modules/
 openworld/preview/
