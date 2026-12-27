@@ -26,6 +26,11 @@ pub fn parse(source: &str) -> Result<Vec<Stmt>, ParseError> {
     Parser::new(source)?.parse_program()
 }
 
+/// `parse_xxx` は、どれも次の約束に従う。
+///
+/// - 呼ぶとき: `current` は、読みたいものの最初のトークン。呼ぶ側が先に進めておかない
+/// - 成功したとき: `current` は、読んだものの次のトークン。それが正しいかは呼ぶ側が確かめる
+/// - 失敗したとき: 途中まで進んでいる。続きは読めないので、呼ぶ側は `?` でそのまま返す
 struct Parser {
     lexer: Lexer,
     /// まだ使っていない、次のトークン
@@ -68,7 +73,7 @@ impl Parser {
     }
 
     fn parse_let(&mut self) -> Result<Stmt, ParseError> {
-        self.advance()?;
+        self.expect(TokenKind::Let)?;
         let TokenKind::Identifier(name) = self.current.kind.clone() else {
             return Err(self.unexpected());
         };
