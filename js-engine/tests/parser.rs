@@ -113,6 +113,31 @@ fn 単項演算子は重ねられる() {
     assert_eq!(sexpr("- -1"), "(- (- 1))");
 }
 
+// --- 代入 ---
+
+#[test]
+fn 変数に代入できる() {
+    assert_eq!(sexpr("x = 1"), "(= x 1)");
+    assert_eq!(sexpr("x\n= 1"), "(= x 1)");
+}
+
+#[test]
+fn 代入はほかの演算子より後にまとまる() {
+    assert_eq!(sexpr("x = 1 + 2 * 3"), "(= x (+ 1 (* 2 3)))");
+    assert_eq!(sexpr("1 + (x = 2)"), "(+ 1 (= x 2))");
+}
+
+#[test]
+fn 代入は右からまとまる() {
+    assert_eq!(sexpr("x = y = 1"), "(= x (= y 1))");
+    assert_eq!(sexpr("let x = y = 1"), "(let x (= y 1))");
+}
+
+#[test]
+fn 括弧で囲んだ変数にも代入できる() {
+    assert_eq!(sexpr("(x) = 1"), "(= x 1)");
+}
+
 // --- 文 ---
 
 #[test]
@@ -188,6 +213,19 @@ fn letの書き方が正しくないとエラーになる() {
     assert_eq!(unexpected("let"), (TokenKind::Eof, 3));
     assert_eq!(unexpected("let 1"), (TokenKind::Number(1.0), 4));
     assert_eq!(unexpected("let x ="), (TokenKind::Eof, 7));
+}
+
+#[test]
+fn 変数でないものには代入できない() {
+    assert_eq!(unexpected("1 = 2"), (TokenKind::Equal, 2));
+    assert_eq!(unexpected("1 + x = 2"), (TokenKind::Equal, 6));
+    assert_eq!(unexpected("-x = 1"), (TokenKind::Equal, 3));
+    assert_eq!(unexpected("(x = 1) = 2"), (TokenKind::Equal, 8));
+}
+
+#[test]
+fn 代入する値がないとエラーになる() {
+    assert_eq!(unexpected("x ="), (TokenKind::Eof, 3));
 }
 
 #[test]

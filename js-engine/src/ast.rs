@@ -27,6 +27,11 @@ pub enum Expr {
         left: Box<Expr>,
         right: Box<Expr>,
     },
+    /// 変数への代入。`x = 1` など。式なので、代入した値がそのまま式の値になる
+    Assign {
+        name: String,
+        value: Box<Expr>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,6 +70,7 @@ impl fmt::Display for Expr {
             Expr::Identifier(name) => write!(f, "{name}"),
             Expr::Unary { op, operand } => write!(f, "({op} {operand})"),
             Expr::Binary { op, left, right } => write!(f, "({op} {left} {right})"),
+            Expr::Assign { name, value } => write!(f, "(= {name} {value})"),
         }
     }
 }
