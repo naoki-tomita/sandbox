@@ -1,0 +1,46 @@
+# balatro のユニットテスト (vitest)。
+# balatro に差分がある PR と、main への push でだけ実行する。
+
+name: balatro
+
+on:
+  pull_request:
+    paths:
+      - 'balatro/**'
+      - '.github/workflows/balatro.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'balatro/**'
+      - '.github/workflows/balatro.yml'
+
+concurrency:
+  group: balatro-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: balatro
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: balatro/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          # puppeteer は E2E 検証用の依存。CI のユニットテストでは Chrome 不要
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+
+      - name: Run unit tests
+        run: npm test

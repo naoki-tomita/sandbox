@@ -1,0 +1,35 @@
+# js-engine のテスト (cargo test)。
+# js-engine に差分がある PR と、main への push でだけ実行する。
+
+name: js-engine
+
+on:
+  pull_request:
+    paths:
+      - 'js-engine/**'
+      - '.github/workflows/js-engine.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'js-engine/**'
+      - '.github/workflows/js-engine.yml'
+
+concurrency:
+  group: js-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: js-engine
+    steps:
+      - uses: actions/checkout@v4
+
+      # Rust は ubuntu-latest に最初から入っている
+      - name: Run js-engine tests
+        run: cargo test --locked

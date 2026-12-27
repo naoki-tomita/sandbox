@@ -1,0 +1,43 @@
+# looper のユニットテスト (vitest)。
+# looper に差分がある PR と、main への push でだけ実行する。
+
+name: looper
+
+on:
+  pull_request:
+    paths:
+      - 'looper/**'
+      - '.github/workflows/looper.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'looper/**'
+      - '.github/workflows/looper.yml'
+
+concurrency:
+  group: looper-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: looper
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: looper/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
