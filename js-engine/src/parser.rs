@@ -1,5 +1,7 @@
 //! 構文解析器。トークンを読んで AST を作る。
 
+use std::collections::HashSet;
+
 use crate::ast::{BinaryOp, Expr, Stmt, UnaryOp};
 use crate::lexer::{LexError, Lexer, Token, TokenKind};
 
@@ -21,24 +23,74 @@ impl From<LexError> for ParseError {
 
 /// ソース全体を文の並びとして読む。
 pub fn parse(source: &str) -> Result<Vec<Stmt>, ParseError> {
-    // TODO: いまは 1 つの式しか読めない
-    let mut parser = Parser::new(source)?;
-    let expr = parser.parse_expr(0)?;
-    parser.expect(TokenKind::Eof)?;
-    Ok(vec![Stmt::Expr(expr)])
+    Parser::new(source)?.parse_program()
 }
 
 struct Parser {
     lexer: Lexer,
     /// まだ使っていない、次のトークン
     current: Token,
+    /// ここまでに宣言された変数名
+    declared: HashSet<String>,
 }
 
 impl Parser {
     fn new(source: &str) -> Result<Self, ParseError> {
         let mut lexer = Lexer::new(source);
         let current = lexer.next_token()?;
-        Ok(Self { lexer, current })
+        Ok(Self {
+            lexer,
+            current,
+            declared: HashSet::new(),
+        })
+    }
+
+    fn parse_program(&mut self) -> Result<Vec<Stmt>, ParseError> {
+        let mut program = Vec::new();
+        loop {
+            match self.current.kind {
+                TokenKind::Eof => return Ok(program),
+                // 前の文の終わりか、余分な `;`
+                TokenKind::Semicolon => self.advance()?,
+                _ => {
+                    program.push(self.parse_stmt()?);
+                    self.check_end_of_stmt()?;
+                }
+            }
+        }
+    }
+
+    fn parse_stmt(&mut self) -> Result<Stmt, ParseError> {
+        match self.current.kind {
+            TokenKind::Let => self.parse_let(),
+            _ => Ok(Stmt::Expr(self.parse_expr(0)?)),
+        }
+    }
+
+    fn parse_let(&mut self) -> Result<Stmt, ParseError> {
+        self.advance()?;
+        let TokenKind::Identifier(name) = self.current.kind.clone() else {
+            return Err(self.unexpected());
+        };
+        if !self.declared.insert(name.clone()) {
+            return Err(ParseError::AlreadyDeclared(self.current.clone()));
+        }
+        self.advance()?;
+
+        let init = if self.current.kind == TokenKind::Equal {
+            self.advance()?;
+            Some(self.parse_expr(0)?)
+        } else {
+            None
+        };
+        Ok(Stmt::Let { name, init })
+    }
+
+    /// 文がここで終われるかを確かめる。`;` がなくても、改行かソースの終わりなら終われる。
+    fn check_end_of_stmt(&self) -> Result<(), ParseError> {
+        let ends = matches!(self.current.kind, TokenKind::Semicolon | TokenKind::Eof)
+            || self.current.newline_before;
+        if ends { Ok(()) } else { Err(self.unexpected()) }
     }
 
     /// 強さが `min` 以上の二項演算子だけを取り込んで、式を読む。
@@ -73,12 +125,16 @@ impl Parser {
         })
     }
 
-    /// 演算子を含まない、いちばん小さな式を読む。数値か、括弧で囲まれた式。
+    /// 演算子を含まない、いちばん小さな式を読む。数値か、変数か、括弧で囲まれた式。
     fn parse_primary(&mut self) -> Result<Expr, ParseError> {
-        match self.current.kind {
+        match self.current.kind.clone() {
             TokenKind::Number(n) => {
                 self.advance()?;
                 Ok(Expr::Number(n))
+            }
+            TokenKind::Identifier(name) => {
+                self.advance()?;
+                Ok(Expr::Identifier(name))
             }
             TokenKind::LParen => {
                 self.advance()?;
