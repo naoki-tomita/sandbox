@@ -1,5 +1,6 @@
 //! インタプリタ。AST をたどって計算する。
 
+use std::collections::HashMap;
 use std::fmt;
 
 use crate::ast::{BinaryOp, Expr, Stmt, UnaryOp};
@@ -28,7 +29,10 @@ pub enum RuntimeError {
 }
 
 #[derive(Debug, Default)]
-pub struct Interpreter {}
+pub struct Interpreter {
+    /// 宣言済みの変数と、その値
+    variables: HashMap<String, Value>,
+}
 
 impl Interpreter {
     pub fn new() -> Self {
@@ -40,36 +44,43 @@ impl Interpreter {
         let mut result = Value::Undefined;
         for stmt in program {
             match stmt {
-                Stmt::Let { .. } => todo!("変数の宣言"),
-                Stmt::Expr(expr) => result = eval(expr)?,
+                Stmt::Let { name, init } => {
+                    let value = match init {
+                        Some(expr) => self.eval(expr)?,
+                        None => Value::Undefined,
+                    };
+                    self.variables.insert(name.clone(), value);
+                }
+                Stmt::Expr(expr) => result = self.eval(expr)?,
             }
         }
         Ok(result)
     }
-}
 
-/// 式を計算して、値を返す。
-fn eval(expr: &Expr) -> Result<Value, RuntimeError> {
-    match expr {
-        Expr::Number(n) => Ok(Value::Number(*n)),
-        Expr::Identifier(_) => todo!("変数の参照"),
-        Expr::Unary { op, operand } => {
-            let operand = eval(operand)?;
-            Ok(eval_unary(*op, operand))
-        }
-        Expr::Binary { op, left, right } => {
-            // JS と同じく、左を先に計算する
-            let left = eval(left)?;
-            let right = eval(right)?;
-            Ok(eval_binary(*op, left, right))
+    /// 式を計算して、値を返す。
+    fn eval(&self, expr: &Expr) -> Result<Value, RuntimeError> {
+        match expr {
+            Expr::Number(n) => Ok(Value::Number(*n)),
+            Expr::Identifier(name) => match self.variables.get(name) {
+                Some(value) => Ok(value.clone()),
+                None => Err(RuntimeError::NotDefined(name.clone())),
+            },
+            Expr::Unary { op, operand } => {
+                let operand = self.eval(operand)?;
+                Ok(eval_unary(*op, operand))
+            }
+            Expr::Binary { op, left, right } => {
+                // JS と同じく、左を先に計算する
+                let left = self.eval(left)?;
+                let right = self.eval(right)?;
+                Ok(eval_binary(*op, left, right))
+            }
         }
     }
 }
 
 fn eval_unary(op: UnaryOp, operand: Value) -> Value {
-    let Value::Number(n) = operand else {
-        todo!("undefined の計算")
-    };
+    let n = to_number(operand);
     Value::Number(match op {
         UnaryOp::Plus => n,
         UnaryOp::Minus => -n,
@@ -77,13 +88,19 @@ fn eval_unary(op: UnaryOp, operand: Value) -> Value {
 }
 
 fn eval_binary(op: BinaryOp, left: Value, right: Value) -> Value {
-    let (Value::Number(l), Value::Number(r)) = (left, right) else {
-        todo!("undefined の計算")
-    };
+    let (l, r) = (to_number(left), to_number(right));
     Value::Number(match op {
         BinaryOp::Add => l + r,
         BinaryOp::Sub => l - r,
         BinaryOp::Mul => l * r,
         BinaryOp::Div => l / r,
     })
+}
+
+/// 計算に使えるように、値を数値に変換する。
+fn to_number(value: Value) -> f64 {
+    match value {
+        Value::Undefined => f64::NAN,
+        Value::Number(n) => n,
+    }
 }
