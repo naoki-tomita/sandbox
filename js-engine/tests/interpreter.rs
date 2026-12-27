@@ -1,9 +1,10 @@
-use js_engine::interpreter::{Value, eval};
+use js_engine::interpreter::{self, Value};
 use js_engine::parser::parse;
 
 /// ソースを読んで計算し、結果の値を返す。
 fn run(source: &str) -> Value {
-    eval(&parse(source).unwrap()).unwrap()
+    let result = interpreter::run(&parse(source).unwrap()).unwrap();
+    result.expect("式が 1 つはあるはず")
 }
 
 #[test]

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::ast::{BinaryOp, Expr, UnaryOp};
+use crate::ast::{BinaryOp, Expr, Stmt, UnaryOp};
 
 /// JS の値。
 #[derive(Debug, Clone, PartialEq)]
@@ -22,10 +22,23 @@ impl fmt::Display for Value {
 #[derive(Debug, Clone, PartialEq)]
 pub enum RuntimeError {}
 
+/// 文を順に実行し、最後に計算した式の値を返す。式がなければ `None`。
+pub fn run(program: &[Stmt]) -> Result<Option<Value>, RuntimeError> {
+    let mut result = None;
+    for stmt in program {
+        match stmt {
+            Stmt::Let { .. } => todo!("変数の宣言"),
+            Stmt::Expr(expr) => result = Some(eval(expr)?),
+        }
+    }
+    Ok(result)
+}
+
 /// 式を計算して、値を返す。
-pub fn eval(expr: &Expr) -> Result<Value, RuntimeError> {
+fn eval(expr: &Expr) -> Result<Value, RuntimeError> {
     match expr {
         Expr::Number(n) => Ok(Value::Number(*n)),
+        Expr::Identifier(_) => todo!("変数の参照"),
         Expr::Unary { op, operand } => {
             let operand = eval(operand)?;
             Ok(eval_unary(*op, operand))
