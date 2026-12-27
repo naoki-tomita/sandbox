@@ -68,7 +68,7 @@ impl Parser {
     fn parse_stmt(&mut self) -> Result<Stmt, ParseError> {
         match self.current.kind {
             TokenKind::Let => self.parse_let(),
-            _ => Ok(Stmt::Expr(self.parse_expr(0)?)),
+            _ => Ok(Stmt::Expr(self.parse_expr()?)),
         }
     }
 
@@ -84,7 +84,7 @@ impl Parser {
 
         let init = if self.current.kind == TokenKind::Equal {
             self.advance()?;
-            Some(self.parse_expr(0)?)
+            Some(self.parse_expr()?)
         } else {
             None
         };
@@ -98,15 +98,21 @@ impl Parser {
         if ends { Ok(()) } else { Err(self.unexpected()) }
     }
 
+    /// 式を 1 つ読む。
+    fn parse_expr(&mut self) -> Result<Expr, ParseError> {
+        self.parse_binary(0)
+    }
+
     /// 強さが `min` 以上の二項演算子だけを取り込んで、式を読む。
-    fn parse_expr(&mut self, min: u8) -> Result<Expr, ParseError> {
+    /// `min` は優先順位を扱うためのものなので、ほかからは `parse_expr` を呼ぶ。
+    fn parse_binary(&mut self, min: u8) -> Result<Expr, ParseError> {
         let mut left = self.parse_unary()?;
         while let Some((op, precedence)) = binary_op(&self.current.kind)
             && precedence >= min
         {
             self.advance()?;
             // 右側は自分より強い演算子だけを取り込む。同じ強さなら左からまとまる
-            let right = self.parse_expr(precedence + 1)?;
+            let right = self.parse_binary(precedence + 1)?;
             left = Expr::Binary {
                 op,
                 left: Box::new(left),
@@ -143,7 +149,7 @@ impl Parser {
             }
             TokenKind::LParen => {
                 self.advance()?;
-                let expr = self.parse_expr(0)?;
+                let expr = self.parse_expr()?;
                 self.expect(TokenKind::RParen)?;
                 Ok(expr)
             }
