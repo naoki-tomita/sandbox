@@ -14,7 +14,7 @@ npm run world:preview   # 俯瞰画像を preview/ に出力（-- --region 名�
 ```
 
 `main` へのマージで `.github/workflows/deploy.yml` が GitHub Pages の `/sandbox/openworld/` に配置する
-（`vite.config.ts` の `base`）。PR では `test.yml` がテストと `world:validate -- --strict` を実行する。
+（`vite.config.ts` の `base`）。openworld に差分がある PR では `.github/workflows/openworld.yml` がテストと `world:validate -- --strict` を実行する。
 
 ## アーキテクチャ
 

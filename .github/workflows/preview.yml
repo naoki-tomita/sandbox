@@ -12,6 +12,16 @@ name: PR Preview
 
 on:
   pull_request:
+    # サイトに含まれるものに差分があるときだけ実行する (deploy.yml の paths と揃える)
+    paths:
+      - 'balatro/**'
+      - 'fps/**'
+      - 'canvas-renderer/**'
+      - 'openworld/**'
+      - 'jc-harmonizer/**'
+      - 'looper/**'
+      - 'index.html'
+      - '.github/workflows/preview.yml'
 
 concurrency:
   group: preview-${{ github.ref }}

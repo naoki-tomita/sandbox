@@ -1,0 +1,50 @@
+# atom-watch のテスト (pytest) と Docker イメージのビルド確認。
+# atom-watch に差分がある PR と、main への push でだけ実行する。
+
+name: atom-watch
+
+on:
+  pull_request:
+    paths:
+      - 'atom-watch/**'
+      - '.github/workflows/atom-watch.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'atom-watch/**'
+      - '.github/workflows/atom-watch.yml'
+
+concurrency:
+  group: atom-watch-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: atom-watch
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.11'
+          enable-cache: true
+          cache-dependency-glob: atom-watch/uv.lock
+
+      # 物体検出のテストは合成データで後処理だけを検証するので、モデルのダウンロードは不要
+      - name: Run atom-watch tests
+        run: uv run --locked pytest -q
+
+  # Dockerfile が壊れていないかの確認(ビルドだけ。push はしない)
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build atom-watch image
+        run: docker build -t atom-watch atom-watch
