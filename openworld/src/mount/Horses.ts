@@ -1,15 +1,20 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.ts';
 import type { Physics } from '../physics/Physics.ts';
-import type { ComposedWorld } from '../worldgen/compose.ts';
+import { hashSeed } from '../core/random.ts';
+import type { PlacedObject } from '../worldgen/settlements.ts';
+import { CHUNK_SIZE } from '../worldgen/WorldGenerator.ts';
+import type { World } from '../world/World.ts';
 import { Horse, type HorseControl } from './Horse.ts';
-import { COATS, type Coat } from './HorseModel.ts';
+import { COATS } from './HorseModel.ts';
 
 /** これより遠い馬は描かない (m) */
 const DRAW_DISTANCE = 350;
+/** これより離れた馬は消す (m)。配置物を捨てる距離より遠くする（近くの馬が、区画の再読み込みなしに消えたままにならないように） */
+const DESPAWN_DISTANCE = CONFIG.chunk.objectRadius + CONFIG.chunk.objectChunks * CHUNK_SIZE * 2.5;
 
 /**
- * ワールドの馬（world の objects の type "horse"）をまとめて扱う。
+ * ワールドの馬（配置物の type "horse"）をまとめて扱う。
  * 乗られていない馬の毎ステップの更新、指笛で呼ばれた馬の自動操縦、遠い馬の非表示。
  */
 export class Horses {
@@ -17,13 +22,34 @@ export class Horses {
   /** 指笛で呼ばれて向かってきている馬 */
   private called: { horse: Horse; time: number; stuck: number } | null = null;
 
-  constructor(scene: THREE.Scene, physics: Physics, world: ComposedWorld) {
-    world.objects
-      .filter((o) => o.type === 'horse')
-      .forEach((o, i) => {
-        const coat = (COATS as string[]).includes(o.props.coat as string) ? (o.props.coat as Coat) : COATS[i % COATS.length];
-        this.list.push(new Horse(scene, physics, world, o.id ?? `horse_${i}`, o.x, o.z, o.rotation, coat, i));
-      });
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly physics: Physics,
+    private readonly world: World,
+  ) {}
+
+  /** 読み込まれた区画の馬を出す。同じ馬がすでにいれば（連れ出されて戻ってきたときなど）何もしない */
+  spawn(objects: PlacedObject[]): void {
+    for (const o of objects) {
+      if (o.type !== 'horse' || !o.id || this.list.some((h) => h.id === o.id)) continue;
+      const seed = hashSeed(o.id);
+      const coat = COATS.find((c) => c === o.props.coat) ?? COATS[seed % COATS.length];
+      this.list.push(new Horse(this.scene, this.physics, this.world, o.id, o.x, o.y, o.z, o.rotation, coat, seed % 1000));
+    }
+  }
+
+  /**
+   * プレイヤーから離れた馬を消す。keep（最後に乗った馬）は残す。
+   * 消えた馬は、村に戻って区画が読み込まれたときに厩舎の前からまた始まる。
+   */
+  despawn(player: THREE.Vector3, keep: Horse | null): void {
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const h = this.list[i];
+      if (h.ridden || h === keep || h === this.called?.horse) continue;
+      if (Math.hypot(h.position.x - player.x, h.position.z - player.z) < DESPAWN_DISTANCE) continue;
+      h.dispose(this.scene);
+      this.list.splice(i, 1);
+    }
   }
 
   /** (x, z) から range 以内でいちばん近い、乗られていない馬 */

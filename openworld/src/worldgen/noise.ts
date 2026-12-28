@@ -27,6 +27,9 @@ export function fbm(noise: NoiseFunction2D, x: number, z: number, p: FbmParams):
   return sum / norm;
 }
 
+/** 尾根の頂の丸み */
+const ROUND = 0.12;
+
 /** 尾根状のノイズ。戻り値 0..1（1 が尾根） */
 export function ridged(noise: NoiseFunction2D, x: number, z: number, scale: number, octaves = 4): number {
   let sum = 0;
@@ -34,7 +37,9 @@ export function ridged(noise: NoiseFunction2D, x: number, z: number, scale: numb
   let norm = 0;
   let freq = 1 / scale;
   for (let i = 0; i < octaves; i++) {
-    const n = 1 - Math.abs(noise(x * freq, z * freq));
+    // 頂を少し丸める（鋭い稜線は、間隔の粗い遠景のメッシュでノコギリ状に見える）
+    const v = noise(x * freq, z * freq);
+    const n = 1 + ROUND - Math.sqrt(v * v + ROUND * ROUND);
     sum += n * n * amp;
     norm += amp;
     amp *= 0.5;

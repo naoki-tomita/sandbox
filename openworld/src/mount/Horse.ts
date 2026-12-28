@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.ts';
 import { RAPIER, type Physics } from '../physics/Physics.ts';
-import type { ComposedWorld } from '../worldgen/compose.ts';
+import type { World } from '../world/World.ts';
 import { HorseAnimator } from './HorseAnimator.ts';
 import { HorseModel, type Coat } from './HorseModel.ts';
 
@@ -44,9 +44,10 @@ export class Horse {
   constructor(
     scene: THREE.Scene,
     private readonly physics: Physics,
-    private readonly world: ComposedWorld,
+    private readonly world: World,
     readonly id: string,
     x: number,
+    y: number,
     z: number,
     facing: number,
     coat: Coat,
@@ -73,11 +74,10 @@ export class Horse {
     this.reins.frustumCulled = false;
     scene.add(this.reins);
 
-    this.teleport(x, z, facing);
+    this.teleport(x, z, facing, y + 0.05);
   }
 
-  teleport(x: number, z: number, facing = this.facing): void {
-    const y = this.world.heights.sample(x, z) + 0.05;
+  teleport(x: number, z: number, facing = this.facing, y = this.world.heightAt(x, z) + 0.05): void {
     this.position.set(x, y, z);
     this.prev.copy(this.position);
     this.velocity.set(0, 0, 0);
@@ -93,7 +93,7 @@ export class Horse {
   private depthAhead(ahead: number, near: boolean): number {
     const x = this.position.x + Math.sin(this.facing) * ahead;
     const z = this.position.z + Math.cos(this.facing) * ahead;
-    let floor = this.world.heights.sample(x, z);
+    let floor = this.world.heightAt(x, z);
     if (near) {
       const top = this.position.y + 1.5;
       const hit = this.physics.castRay({ x, y: top, z }, { x: 0, y: -1, z: 0 }, 8, this.collider);
@@ -148,7 +148,7 @@ export class Horse {
       // 当たり判定の外: 高さグリッドに沿って進む（跳躍はしない）
       this.position.x += this.velocity.x * dt;
       this.position.z += this.velocity.z * dt;
-      this.position.y = this.world.heights.sample(this.position.x, this.position.z) + 0.05;
+      this.position.y = this.world.heightAt(this.position.x, this.position.z) + 0.05;
       this.velocity.y = 0;
       this.grounded = true;
       this.body.setNextKinematicTranslation({ x: this.position.x, y: this.position.y + this.centerOffset, z: this.position.z });
@@ -173,7 +173,7 @@ export class Horse {
       if (wall) this.speed = Math.max(0, Math.min(this.speed, (mv.x * fx + mv.z * fz) / dt + 1));
     }
 
-    const ground = this.world.heights.sample(this.position.x, this.position.z);
+    const ground = this.world.heightAt(this.position.x, this.position.z);
     if (this.position.y < ground - 2) this.teleport(this.position.x, this.position.z);
   }
 
@@ -225,6 +225,17 @@ export class Horse {
 
   get animState(): { bounce: number; gallop: number; air: number; time: number } {
     return { bounce: this.animator.bounce, gallop: this.animator.gallop, air: this.animator.airWeight, time: this.animator.time };
+  }
+
+  /** 場面と物理から取り除く */
+  dispose(scene: THREE.Scene): void {
+    scene.remove(this.model.root, this.reins);
+    this.model.root.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.geometry.dispose();
+    });
+    this.reins.geometry.dispose();
+    this.physics.world.removeCharacterController(this.controller);
+    this.physics.world.removeRigidBody(this.body);
   }
 
   setVisible(v: boolean): void {

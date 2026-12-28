@@ -4,16 +4,19 @@ export const CONFIG = {
   fixedDt: 1 / 60,
 
   chunk: {
-    /** 1 チャンクの一辺 (m)。world.json の cellSize で割り切れること */
-    size: 64,
     /** 詳細メッシュを置く半径（チャンク数） */
     renderRadius: 6,
     /** 当たり判定を置く半径（チャンク数）。プレイヤーの周囲だけ */
     physicsRadius: 1,
-    /** 1 フレームで新しく作る詳細メッシュ数の上限 */
-    buildsPerFrame: 3,
-    /** 遠景メッシュの間引き（何セルごとに 1 頂点か） */
-    farStep: 8,
+    /** 1 フレームで場面に加えるタイル（詳細・遠景・配置物の区画）の上限 */
+    loadsPerFrame: 4,
+    /** 遠景のタイルの一辺と頂点の間隔 (m)、読み込む距離 (m)。霧の果て (fog.far) まで覆う */
+    farTile: 512,
+    farStep: 16,
+    farRadius: 2800,
+    /** 配置物（木・家など）をまとめる区画の大きさ（チャンク数）と、読み込む距離 (m) */
+    objectChunks: 4,
+    objectRadius: 1200,
   },
 
   player: {

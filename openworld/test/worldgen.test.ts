@@ -1,179 +1,157 @@
 import { describe, expect, it } from 'vitest';
-import { mulberry32 } from '../src/core/random.ts';
-import { areaDistance, areaWeight } from '../src/worldgen/area.ts';
-import { composeWorld } from '../src/worldgen/compose.ts';
-import { HeightGrid } from '../src/worldgen/grid.ts';
-import { applyOp, applyRiver } from '../src/worldgen/ops.ts';
-import { parseRegion, parseWorld, parseWorldData, WorldDataError, type TerrainOp } from '../src/worldgen/schema.ts';
+import { BIOME_INFO, BIOMES, pickBiome, type Biome } from '../src/worldgen/biome.ts';
+import { runJob } from '../src/worldgen/jobs.ts';
+import { parseSeed } from '../src/worldgen/seed.ts';
+import { ROAD_HALF_WIDTH } from '../src/worldgen/settlements.ts';
+import { SURFACES } from '../src/worldgen/surface.ts';
+import { CHUNK_SIZE, CHUNK_VERTS, WorldGenerator } from '../src/worldgen/WorldGenerator.ts';
 
-const WORLD = {
-  name: 'test',
-  size: 256,
-  cellSize: 2,
-  seed: 1,
-  seaLevel: 0,
-  base: { height: 10, amplitude: 0 },
-  border: { width: 0 },
-  spawn: { at: [128, 128] },
-  regions: ['r'],
-};
+const SEED = parseSeed('1');
+const N = CHUNK_VERTS;
 
-function flatGrid(h = 0): HeightGrid {
-  const g = new HeightGrid(256, 2);
-  g.data.fill(h);
-  return g;
+/** 道のある村と、その道 */
+function findRoad(gen: WorldGenerator, withBridge = false) {
+  for (let cj = -4; cj <= 4; cj++) {
+    for (let ci = -4; ci <= 4; ci++) {
+      for (const dir of [0, 1] as const) {
+        const r = gen.settlements.road(ci, cj, dir);
+        if (r && (!withBridge || r.bridges.length)) return r;
+      }
+    }
+  }
+  throw new Error('道がない');
 }
 
-function op(raw: object): TerrainOp {
-  return parseRegion({ ops: [raw] }, 't.json').ops[0];
-}
-
-describe('random', () => {
-  it('同じシードなら同じ列', () => {
-    const a = mulberry32(42);
-    const b = mulberry32(42);
-    expect([a(), a(), a()]).toEqual([b(), b(), b()]);
-  });
-});
-
-describe('area', () => {
-  it('円・矩形・多角形の符号付き距離', () => {
-    expect(areaDistance({ kind: 'circle', at: [0, 0], radius: 10 }, 15, 0)).toBeCloseTo(5);
-    expect(areaDistance({ kind: 'circle', at: [0, 0], radius: 10 }, 0, 0)).toBeCloseTo(-10);
-    expect(areaDistance({ kind: 'rect', min: [0, 0], max: [10, 10] }, 13, 5)).toBeCloseTo(3);
-    const tri = { kind: 'polygon' as const, points: [[0, 0], [10, 0], [0, 10]] as [number, number][] };
-    expect(areaDistance(tri, 1, 1)).toBeLessThan(0);
-    expect(areaDistance(tri, -2, 5)).toBeCloseTo(2);
-  });
-
-  it('falloff で 1 → 0 に滑らかに落ちる', () => {
-    const a = { kind: 'circle' as const, at: [0, 0] as [number, number], radius: 10 };
-    expect(areaWeight(a, 5, 0, 10)).toBe(1);
-    expect(areaWeight(a, 15, 0, 10)).toBeCloseTo(0.5);
-    expect(areaWeight(a, 25, 0, 10)).toBe(0);
-  });
-});
-
-describe('HeightGrid', () => {
-  it('双線形補間', () => {
-    const g = flatGrid();
-    g.data[g.index(1, 0)] = 10;
-    expect(g.sample(1, 0)).toBeCloseTo(5);
-    expect(g.sample(2, 0)).toBeCloseTo(10);
-  });
-});
-
-describe('地形オペ', () => {
-  it('hill は中心で height だけ盛り、半径の外は変えない', () => {
-    const g = flatGrid();
-    applyOp(g, op({ op: 'hill', at: [128, 128], radius: 40, height: 20 }), { seed: 1 });
-    expect(g.sample(128, 128)).toBeCloseTo(20);
-    expect(g.sample(128, 200)).toBe(0);
-  });
-
-  it('flatten は領域内を指定の高さにする', () => {
-    const g = flatGrid(5);
-    applyOp(g, op({ op: 'flatten', at: [128, 128], radius: 20, height: 12, falloff: 10 }), { seed: 1 });
-    expect(g.sample(128, 128)).toBeCloseTo(12);
-    expect(g.sample(128, 160)).toBeCloseTo(5);
-  });
-
-  it('plateau は下げない', () => {
-    const g = flatGrid(30);
-    applyOp(g, op({ op: 'plateau', at: [128, 128], radius: 20, height: 12 }), { seed: 1 });
-    expect(g.sample(128, 128)).toBeCloseTo(30);
-  });
-
-  it('path (carve) は掘るだけで盛らない', () => {
-    const g = flatGrid(10);
-    applyOp(g, op({ op: 'path', points: [[20, 128], [236, 128]], width: 6, mode: 'carve', depth: 2 }), { seed: 1 });
-    expect(g.sample(128, 128)).toBeCloseTo(8);
-    expect(Math.max(...g.data)).toBeCloseTo(10);
-  });
-
-  it('river は水面より岸が高く、川床が低い（水が漏れない）', () => {
-    const g = flatGrid(10);
-    // 途中を窪ませておく（土手が必要になる）
-    applyOp(g, op({ op: 'lower', at: [128, 128], radius: 20, amount: 6, falloff: 10 }), { seed: 1 });
-    const river = op({ op: 'river', name: 'r', points: [[20, 128], [236, 128]], width: 8, depth: 1.5 });
-    const levels = applyRiver(g, river as Extract<TerrainOp, { op: 'river' }>);
-    for (let x = 30; x < 226; x += 4) {
-      const t = (x - 20) / 216;
-      const level = levels[0] + (levels[1] - levels[0]) * t;
-      expect(g.sample(x, 128)).toBeLessThan(level - 1);
-      expect(g.sample(x, 128 + 4.5)).toBeGreaterThanOrEqual(level - 0.2);
-      expect(g.sample(x, 128 - 4.5)).toBeGreaterThanOrEqual(level - 0.2);
+describe('無限のワールド生成', () => {
+  it('同じシードなら、生成の順番によらず同じチャンクになる', () => {
+    const a = new WorldGenerator(SEED);
+    const b = new WorldGenerator(SEED);
+    b.chunk(-40, 90);
+    b.objects(7, 7);
+    b.spawn();
+    for (const [x, z] of [[0, 0], [9, 5], [-31, 12]]) {
+      expect(b.chunk(x, z)).toEqual(a.chunk(x, z));
+      expect(b.objects(x, z)).toEqual(a.objects(x, z));
     }
   });
 
-  it('オペは順番に適用される', () => {
-    const a = flatGrid();
-    const b = flatGrid();
-    const hill = op({ op: 'hill', at: [128, 128], radius: 40, height: 20 });
-    const flat = op({ op: 'flatten', at: [128, 128], radius: 10, height: 3 });
-    applyOp(a, hill, { seed: 1 });
-    applyOp(a, flat, { seed: 1 });
-    applyOp(b, flat, { seed: 1 });
-    applyOp(b, hill, { seed: 1 });
-    expect(a.sample(128, 128)).toBeCloseTo(3);
-    expect(b.sample(128, 128)).toBeCloseTo(23);
+  it('シードが違えば違う世界になる', () => {
+    const a = new WorldGenerator(parseSeed('a')).chunk(0, 0).heights;
+    const b = new WorldGenerator(parseSeed('b')).chunk(0, 0).heights;
+    expect(a).not.toEqual(b);
   });
-});
 
-describe('スキーマ', () => {
-  it('誤りをファイル名とパス付きで全部報告する', () => {
-    try {
-      parseRegion({ ops: [{ op: 'hill', at: [1, 2] }, { op: 'raise', rect: [0, 0, 1, 1], amout: 3 }], objects: [{ type: 'castle', at: [0, 0] }] }, 'regions/x.json');
-      expect.unreachable();
-    } catch (e) {
-      expect(e).toBeInstanceOf(WorldDataError);
-      const p = (e as WorldDataError).problems.join('\n');
-      expect(p).toContain('regions/x.json: ops[0].radius');
-      expect(p).toContain('ops[1].amout: 不明なキー');
-      expect(p).toContain('ops[1].amount');
-      expect(p).toContain('objects[0].type');
+  it('隣り合うチャンクの境目が一致する（負の座標・遠く・村のセルの境目でも）', () => {
+    const gen = new WorldGenerator(SEED);
+    for (const [cx, cz] of [[0, 0], [-1, -1], [19, 19], [-21, 3], [5000, -7000]]) {
+      const here = gen.chunk(cx, cz);
+      const right = gen.chunk(cx + 1, cz);
+      const down = gen.chunk(cx, cz + 1);
+      for (let i = 0; i < N; i++) {
+        const [a, b] = [i * N + N - 1, i * N];
+        const [c, d] = [(N - 1) * N + i, i];
+        expect(right.heights[b]).toBe(here.heights[a]);
+        expect(down.heights[d]).toBe(here.heights[c]);
+        for (let k = 0; k < 3; k++) expect(right.normals[b * 3 + k]).toBe(here.normals[a * 3 + k]);
+        for (let k = 0; k < 4; k++) expect(down.splatA[d * 4 + k]).toBe(here.splatA[c * 4 + k]);
+      }
     }
   });
 
-  it('world.json の regions にないファイル・存在しないファイルを報告する', () => {
-    expect(() => parseWorldData({ ...WORLD, regions: ['a'] }, { b: {} })).toThrow(/a\.json が見つかりません[\s\S]*b\.json: world\.json の regions に載っていない/);
+  it('配置物は自分のチャンクの中に収まり、まとめて頼んでも同じ', () => {
+    const gen = new WorldGenerator(SEED);
+    const lists = runJob(gen, { kind: 'objects', tx: 2, tz: 1, chunks: 4 }) as ReturnType<typeof gen.objects>[];
+    lists.forEach((list, i) => {
+      const cx = 8 + (i % 4);
+      const cz = 4 + Math.floor(i / 4);
+      expect(list).toEqual(gen.objects(cx, cz));
+      for (const o of list) {
+        expect(Math.floor(o.x / CHUNK_SIZE)).toBe(cx);
+        expect(Math.floor(o.z / CHUNK_SIZE)).toBe(cz);
+      }
+    });
   });
 
-  it('size は 64 の倍数', () => {
-    expect(() => parseWorld({ ...WORLD, size: 100 })).toThrow(/64 の倍数/);
+  it('遠景のタイルは詳細チャンクと同じ地形を粗く取ったもの', () => {
+    const gen = new WorldGenerator(SEED);
+    const far = gen.tile(512, 512, 33, 16);
+    expect(far.heights[0]).toBe(gen.chunk(8, 8).heights[0]);
+    expect(far.heights[1]).toBe(gen.chunk(8, 8).heights[8]);
+  });
+
+  it('広く見渡すとすべてのバイオームがある', () => {
+    const gen = new WorldGenerator(SEED);
+    const seen = new Set<Biome>();
+    for (let z = -20000; z <= 20000; z += 200) {
+      for (let x = -20000; x <= 20000; x += 200) {
+        const c = gen.terrain.sample(x, z);
+        seen.add(pickBiome(c.height, c.inland, c.temperature, c.humidity));
+      }
+    }
+    expect([...seen].sort()).toEqual([...BIOMES].sort());
+  });
+
+  it('植生の確率の合計が抽選の上限を超えない', () => {
+    for (const b of Object.values(BIOME_INFO)) expect(b.plants.reduce((s, [, p]) => s + p, 0)).toBeLessThanOrEqual(0.6);
   });
 });
 
-describe('composeWorld', () => {
-  const region = {
-    name: 'r',
-    ops: [{ op: 'flatten', at: [128, 128], radius: 30, height: 12 }],
-    water: [{ name: 'pond', at: [60, 60], radius: 15, level: 20 }],
-    objects: [{ type: 'house', at: [128, 128], rotation: 90, id: 'h' }],
-    scatter: [{ type: 'pine', rect: [0, 0, 256, 256], density: 20 }],
-  };
-
-  it('決定的（同じ入力なら同じ結果）', () => {
-    const d = parseWorldData(WORLD, { r: region });
-    const a = composeWorld(d.world, d.regions);
-    const b = composeWorld(d.world, d.regions);
-    expect(a.heights.data).toEqual(b.heights.data);
-    expect(a.objects).toEqual(b.objects);
+describe('村と道', () => {
+  it('道は 2 つの村の中心を結び、地面は道の高さに造成されている', () => {
+    const gen = new WorldGenerator(SEED);
+    const road = findRoad(gen);
+    const [a, b] = [road.points[0], road.points[road.points.length - 1]];
+    expect(gen.settlements.villageNear(a.x, a.z)?.id).toBe(road.from);
+    expect(gen.settlements.villageNear(b.x, b.z)?.id).toBe(road.to);
+    for (const s of road.segments) {
+      expect(gen.point(s.ax, s.az).road).toBeLessThan(0.01);
+    }
   });
 
-  it('配置物は地面に置かれ、scatter は家の周りと水中を避ける', () => {
-    const d = parseWorldData(WORLD, { r: region });
-    const w = composeWorld(d.world, d.regions);
-    const house = w.objects.find((o) => o.id === 'h')!;
-    expect(house.y).toBeCloseTo(12);
-    expect(house.rotation).toBeCloseTo(Math.PI / 2);
-    const pines = w.objects.filter((o) => o.type === 'pine');
-    expect(pines.length).toBeGreaterThan(50);
-    for (const p of pines) {
-      expect(Math.hypot(p.x - 128, p.z - 128)).toBeGreaterThan(4);
-      expect(Math.hypot(p.x - 60, p.z - 60)).toBeGreaterThan(14);
+  it('道の上の地表は road、離れれば road でない', () => {
+    const gen = new WorldGenerator(SEED);
+    const s = findRoad(gen).segments[60];
+    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
+    const [nx, nz] = [-(s.bz - s.az) / len, (s.bx - s.ax) / len];
+    expect(gen.point(s.ax + nx, s.az + nz).road).toBeLessThan(ROAD_HALF_WIDTH);
+    expect(gen.point(s.ax + nx * 8, s.az + nz * 8).road).toBeGreaterThan(ROAD_HALF_WIDTH);
+    const cx = Math.floor(s.ax / CHUNK_SIZE);
+    const cz = Math.floor(s.az / CHUNK_SIZE);
+    expect([...gen.chunk(cx, cz).surface].map((i) => SURFACES[i])).toContain('road');
+  });
+
+  it('川を渡る所には橋があり、橋の下は水のまま、床が途切れない', () => {
+    const gen = new WorldGenerator(SEED);
+    const road = findRoad(gen, true);
+    const all = [];
+    for (const b of road.bridges) {
+      const objs = gen.objects(Math.floor(b.x / CHUNK_SIZE), Math.floor(b.z / CHUNK_SIZE));
+      expect(objs.some((o) => o.type === 'bridge' && o.x === b.x && o.y === b.level)).toBe(true);
+      for (let d = -8; d <= 8; d++) {
+        const h = gen.height(b.x + Math.sin(b.rotation) * d, b.z + Math.cos(b.rotation) * d);
+        expect(h).toBeLessThan(b.level);
+        all.push(h);
+      }
     }
-    expect(w.waterLevelAt(60, 60)).toBe(20);
-    expect(w.waterLevelAt(128, 128)).toBe(0);
+    expect(Math.min(...all)).toBeLessThan(0);
+  });
+
+  it('村には厩舎があり、その前に馬がいる', () => {
+    const gen = new WorldGenerator(SEED);
+    let count = 0;
+    for (let cj = -2; cj <= 2; cj++) {
+      for (let ci = -2; ci <= 2; ci++) {
+        const v = gen.settlements.village(ci, cj);
+        if (!v) continue;
+        count++;
+        const { placements } = gen.settlements.layout(v);
+        const stable = placements.find((p) => p.type === 'stable')!;
+        const horses = placements.filter((p) => p.type === 'horse');
+        expect(horses.length).toBeGreaterThan(0);
+        for (const h of horses) expect(Math.hypot(h.x - stable.x, h.z - stable.z)).toBeLessThan(10);
+        expect(placements.filter((p) => p.type === 'house').length).toBeGreaterThan(2);
+      }
+    }
+    expect(count).toBeGreaterThan(3);
   });
 });

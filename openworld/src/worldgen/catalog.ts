@@ -3,8 +3,8 @@
  * 寸法は scale = 1 のときの値 (m)。
  */
 export const OBJECT_TYPES = [
-  'pine', 'oak', 'bush', 'rock', 'boulder', 'house', 'tower', 'well', 'sign', 'campfire', 'marker',
-  'lighthouse', 'pier', 'bridge', 'fence', 'ruin_wall', 'ruin_pillar', 'tent', 'barrel', 'crate', 'stable', 'horse',
+  'pine', 'snow_pine', 'oak', 'acacia', 'cactus', 'bush', 'rock', 'boulder', 'house', 'tower', 'well', 'sign', 'campfire',
+  'lighthouse', 'bridge', 'fence', 'ruin_wall', 'ruin_pillar', 'tent', 'barrel', 'crate', 'stable', 'horse',
 ] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
@@ -17,7 +17,7 @@ export type ColliderShape =
 
 export interface ObjectInfo {
   description: string;
-  /** 他の配置物（scatter）を寄せ付けない半径 */
+  /** 占有する半径。植生を寄せ付けない範囲と、プレビューの大きさに使う */
   footprint: number;
   collider: ColliderShape;
   /** プレビュー画像での色 */
@@ -26,7 +26,10 @@ export interface ObjectInfo {
 
 export const CATALOG: Record<ObjectType, ObjectInfo> = {
   pine: { description: '針葉樹（高さ約 10m）', footprint: 1.5, collider: { kind: 'cylinder', radius: 0.35, height: 10 }, previewColor: [24, 70, 40] },
+  snow_pine: { description: '雪をかぶった針葉樹（高さ約 10m）', footprint: 1.5, collider: { kind: 'cylinder', radius: 0.35, height: 10 }, previewColor: [120, 150, 140] },
   oak: { description: '広葉樹（高さ約 8m）', footprint: 2, collider: { kind: 'cylinder', radius: 0.45, height: 8 }, previewColor: [40, 95, 35] },
+  acacia: { description: '傘のように枝を広げた木（高さ約 6m）', footprint: 2, collider: { kind: 'cylinder', radius: 0.35, height: 6 }, previewColor: [120, 130, 50] },
+  cactus: { description: 'サボテン（高さ約 3.5m）', footprint: 1, collider: { kind: 'cylinder', radius: 0.4, height: 3.5 }, previewColor: [60, 120, 60] },
   bush: { description: '低木（当たり判定なし）', footprint: 0.8, collider: { kind: 'none' }, previewColor: [70, 120, 50] },
   rock: { description: '小岩（約 1.2m）', footprint: 1, collider: { kind: 'ball', radius: 0.7 }, previewColor: [120, 118, 112] },
   boulder: { description: '大岩（約 4m）', footprint: 3, collider: { kind: 'ball', radius: 2.2 }, previewColor: [95, 93, 90] },
@@ -35,9 +38,7 @@ export const CATALOG: Record<ObjectType, ObjectInfo> = {
   well: { description: '井戸', footprint: 2, collider: { kind: 'cylinder', radius: 1.1, height: 1 }, previewColor: [90, 90, 200] },
   sign: { description: '立て看板（props.text に文言）', footprint: 0.5, collider: { kind: 'box', size: [1.2, 1.8, 0.2] }, previewColor: [230, 200, 60] },
   campfire: { description: '焚き火', footprint: 1.5, collider: { kind: 'none' }, previewColor: [255, 140, 20] },
-  marker: { description: 'イベント用の目印（ゲーム中は不可視。デバッグ時のみ表示）', footprint: 0, collider: { kind: 'none' }, previewColor: [255, 0, 255] },
   lighthouse: { description: '灯台（高さ約 20m）', footprint: 5, collider: { kind: 'cylinder', radius: 3, height: 20 }, previewColor: [245, 245, 245] },
-  pier: { description: '桟橋（幅 3m・長さ 20m、+Z 方向に延びる。中心に置き、level で床の高さを指定）', footprint: 10, collider: { kind: 'box', size: [3, 0.3, 20], offsetY: -0.15 }, previewColor: [150, 110, 70] },
   bridge: { description: '木橋（幅 3.2m・長さ 16m、+Z 方向に架かる。中心に置き、level で床の高さを指定）', footprint: 8, collider: { kind: 'box', size: [3.2, 0.35, 16], offsetY: -0.18 }, previewColor: [170, 120, 70] },
   fence: { description: '木の柵（長さ 4m、X 方向）', footprint: 2, collider: { kind: 'box', size: [4, 1.2, 0.2] }, previewColor: [140, 100, 60] },
   ruin_wall: { description: '崩れた石壁（長さ 6m、X 方向）', footprint: 3, collider: { kind: 'box', size: [6, 3, 1] }, previewColor: [160, 150, 130] },

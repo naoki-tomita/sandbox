@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { CONFIG } from '../config.ts';
 import type { Physics, RAPIER } from '../physics/Physics.ts';
-import type { ComposedWorld } from '../worldgen/compose.ts';
+import type { World } from '../world/World.ts';
 
 /**
  * 三人称オービットカメラ。yaw=0 のときカメラは -Z を向く（プレイヤーの +Z 側から見る）。
@@ -22,7 +22,7 @@ export class ThirdPersonCamera {
   constructor(
     private readonly camera: THREE.PerspectiveCamera,
     private readonly physics: Physics,
-    private readonly world: ComposedWorld,
+    private readonly world: World,
   ) {}
 
   look(dx: number, dy: number, wheel: number): void {
@@ -47,7 +47,7 @@ export class ThirdPersonCamera {
     this.currentDistance = dist < this.currentDistance ? dist : this.currentDistance + (dist - this.currentDistance) * (1 - Math.exp(-4 * dt));
 
     const pos = this.target.clone().addScaledVector(dir, this.currentDistance);
-    const ground = this.world.heights.sample(pos.x, pos.z) + 0.4;
+    const ground = this.world.heightAt(pos.x, pos.z) + 0.4;
     if (pos.y < ground) pos.y = ground;
     this.camera.position.copy(pos);
     this.camera.lookAt(this.target);

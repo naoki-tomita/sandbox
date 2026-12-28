@@ -10,7 +10,7 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
-/** 文字列や複数の数値からシードを作る（scatter ごとに独立した乱数列を得るため）。 */
+/** 文字列や複数の数値からシードを作る（用途や座標ごとに独立した乱数列を得るため）。 */
 export function hashSeed(...parts: (string | number)[]): number {
   let h = 2166136261 >>> 0;
   for (const p of parts) {

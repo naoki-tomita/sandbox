@@ -1,4 +1,4 @@
-# openworld のユニットテスト (vitest) とワールドデータの検証。
+# openworld のユニットテスト (vitest) とワールド生成の検証。
 # openworld に差分がある PR と、main への push でだけ実行する。
 
 name: openworld
@@ -42,6 +42,6 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      # ワールドデータ（openworld/world/）の検証。AI や人が編集したデータの破綻を検出する
-      - name: Validate world data
+      # いくつかのシードでワールドを生成し、破綻（道の水没・地形の断層など）を検出する
+      - name: Validate world generation
         run: npm run world:validate -- --strict
