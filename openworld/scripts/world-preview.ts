@@ -1,23 +1,26 @@
 /**
  * npm run world:preview — ワールドの俯瞰画像を preview/ に出力する。
  *
- *   npm run world:preview                         マップ全体 → preview/world.png
- *   npm run world:preview -- --region start_village   リージョンの範囲を拡大 → preview/start_village.png
- *   npm run world:preview -- --area 800,800,1200,1200 任意の範囲 → preview/area.png
- *   オプション: --width 1400（出力幅 px） --out path.png
+ *   npm run world:preview                                   開始位置を中心に 6km 四方
+ *   npm run world:preview -- --seed 12345 --at 0,0 --size 2000   中心と一辺の長さ (m) を指定
+ *   オプション: --width 1024（出力幅 px） --out path.png  --biome（地表の代わりにバイオームで色分け）
  *
- * 画像の向き: 左上が (minX, minZ)。右へ +x、下へ +z。目盛りの数字はワールド座標 (m)。
+ * 画像の向き: 右へ +x、下へ +z。目盛りの数字はワールド座標 (m)。
  * 陰影 = 北西からの光、細い等高線 = 10m ごと、太い等高線 = 50m ごと。
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { PNG } from 'pngjs';
-import type { Bounds } from '../src/worldgen/area.ts';
+import { BIOME_INFO, grassTint, type Biome } from '../src/worldgen/biome.ts';
 import { CATALOG } from '../src/worldgen/catalog.ts';
-import { composeWorld, regionBounds } from '../src/worldgen/compose.ts';
-import { WorldDataError } from '../src/worldgen/schema.ts';
+import { parseSeed } from '../src/worldgen/seed.ts';
+import { ROAD_HALF_WIDTH } from '../src/worldgen/settlements.ts';
 import { SURFACE_COLORS } from '../src/worldgen/surface.ts';
-import { loadWorldFiles, WORLD_DIR } from './loadWorld.ts';
+import { SEA_LEVEL } from '../src/worldgen/Terrain.ts';
+import { CHUNK_SIZE, WorldGenerator } from '../src/worldgen/WorldGenerator.ts';
+
+/** 自然物（小さな点で描く） */
+const PLANTS = new Set(Object.values(BIOME_INFO).flatMap((b) => b.plants.map(([t]) => t)));
 
 type RGB = [number, number, number];
 
@@ -29,36 +32,27 @@ const FONT: Record<string, string> = {
   'z': '000111010100111',
 };
 
+const BIOME_COLORS: Record<Biome, RGB> = {
+  ocean: [40, 80, 150], river: [60, 130, 190], beach: [235, 220, 160], plains: [140, 190, 90], forest: [50, 120, 50], taiga: [40, 100, 90],
+  snowfield: [235, 240, 250], desert: [230, 190, 100], savanna: [180, 170, 70], mountain: [130, 125, 120], snow_peak: [200, 210, 230],
+};
+
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 
 function main(): void {
-  const { world, regions } = loadWorldFiles();
-  const w = composeWorld(world, regions);
-
-  let bounds: Bounds = { minX: 0, minZ: 0, maxX: world.size, maxZ: world.size };
-  let name = 'world';
-  const regionName = arg('region');
-  const areaArg = arg('area');
-  if (regionName) {
-    const r = regions.find((r) => r.name === regionName);
-    if (!r) throw new Error(`region "${regionName}" がありません（${regions.map((r) => r.name).join(', ')}）`);
-    const b = regionBounds(r);
-    if (!b) throw new Error(`region "${regionName}" は空です`);
-    const pad = 30;
-    bounds = { minX: b.minX - pad, minZ: b.minZ - pad, maxX: b.maxX + pad, maxZ: b.maxZ + pad };
-    name = regionName;
-  } else if (areaArg) {
-    const [x0, z0, x1, z1] = areaArg.split(',').map(Number);
-    bounds = { minX: Math.min(x0, x1), minZ: Math.min(z0, z1), maxX: Math.max(x0, x1), maxZ: Math.max(z0, z1) };
-    name = 'area';
-  }
+  const gen = new WorldGenerator(parseSeed(arg('seed') ?? '1'));
+  const spawn = gen.spawn();
+  const [cx, cz] = arg('at')?.split(',').map(Number) ?? [spawn.x, spawn.z];
+  const size = Number(arg('size') ?? 6000);
+  const byBiome = process.argv.includes('--biome');
+  const bounds = { minX: cx - size / 2, minZ: cz - size / 2, maxX: cx + size / 2, maxZ: cz + size / 2 };
 
   const spanX = bounds.maxX - bounds.minX;
   const spanZ = bounds.maxZ - bounds.minZ;
-  const mapW = Number(arg('width') ?? (regionName || areaArg ? 1000 : 1024));
+  const mapW = Number(arg('width') ?? 1024);
   const mpp = spanX / mapW; // meters per pixel
   const mapH = Math.round(spanZ / mpp);
   const M = 22; // 目盛り用の余白
@@ -85,27 +79,31 @@ function main(): void {
 
   const toWorld = (px: number, py: number): [number, number] => [bounds.minX + (px + 0.5) * mpp, bounds.minZ + (py + 0.5) * mpp];
   const heights = new Float32Array(mapW * mapH);
+  const colors: RGB[] = [];
   for (let py = 0; py < mapH; py++) {
     for (let px = 0; px < mapW; px++) {
       const [x, z] = toWorld(px, py);
-      heights[py * mapW + px] = w.heights.sample(x, z);
+      const p = gen.point(x, z);
+      heights[py * mapW + px] = p.height;
+      const biome = gen.biomeOf(p, x, z);
+      const surface = p.road < Math.max(ROAD_HALF_WIDTH, mpp * 0.8) ? 'road' : BIOME_INFO[biome].surface;
+      const base = byBiome && surface !== 'road' ? BIOME_COLORS[biome] : SURFACE_COLORS[surface];
+      const tint = !byBiome && (surface === 'grass' || surface === 'forest') ? grassTint(p.temperature, p.humidity) : [1, 1, 1];
+      colors.push(base.map((v, k) => v * tint[k]) as RGB);
     }
   }
   const light = [-0.5, 0.7, -0.5];
   const ll = Math.hypot(...light);
-  const e = Math.max(mpp, world.cellSize);
+  const hAt = (px: number, py: number) => heights[Math.max(0, Math.min(mapH - 1, py)) * mapW + Math.max(0, Math.min(mapW - 1, px))];
   for (let py = 0; py < mapH; py++) {
     for (let px = 0; px < mapW; px++) {
-      const [x, z] = toWorld(px, py);
       const h = heights[py * mapW + px];
-      const inMap = x >= 0 && z >= 0 && x <= world.size && z <= world.size;
-      let c: RGB = [...SURFACE_COLORS[w.surfaceAt(x, z)]] as RGB;
       // 陰影
-      const gx = (w.heights.sample(x + e, z) - w.heights.sample(x - e, z)) / (2 * e);
-      const gz = (w.heights.sample(x, z + e) - w.heights.sample(x, z - e)) / (2 * e);
+      const gx = (hAt(px + 1, py) - hAt(px - 1, py)) / (2 * mpp);
+      const gz = (hAt(px, py + 1) - hAt(px, py - 1)) / (2 * mpp);
       const nl = Math.hypot(gx, 1, gz);
       const shade = Math.max(0.25, (-gx * light[0] + light[1] - gz * light[2]) / (nl * ll));
-      c = c.map((v) => Math.min(255, v * (0.35 + 0.9 * shade))) as RGB;
+      let c = colors[py * mapW + px].map((v) => Math.min(255, v * (0.35 + 0.9 * shade))) as RGB;
       // 等高線
       const hr = px + 1 < mapW ? heights[py * mapW + px + 1] : h;
       const hd = py + 1 < mapH ? heights[(py + 1) * mapW + px] : h;
@@ -113,19 +111,17 @@ function main(): void {
       if (crosses(50)) c = c.map((v) => v * 0.55) as RGB;
       else if (crosses(10)) c = c.map((v) => v * 0.82) as RGB;
       // 水
-      const level = w.waterLevelAt(x, z);
-      if (level > h) {
-        const depth = Math.min(1, (level - h) / 12);
+      if (SEA_LEVEL > h) {
+        const depth = Math.min(1, (SEA_LEVEL - h) / 12);
         const water: RGB = [60 - depth * 30, 130 - depth * 50, 190 - depth * 40];
         c = c.map((v, k) => v * 0.15 + water[k] * 0.85) as RGB;
       }
-      if (!inMap) c = c.map((v) => v * 0.5) as RGB;
       set(px + M, py + M, c);
     }
   }
 
   // グリッドと目盛り
-  const step = [32, 64, 128, 256, 512].find((s) => s / mpp >= 90) ?? 512;
+  const step = [32, 64, 128, 256, 512, 1024, 2048].find((s) => s / mpp >= 90) ?? 4096;
   for (let gx = Math.ceil(bounds.minX / step) * step; gx <= bounds.maxX; gx += step) {
     const px = Math.round((gx - bounds.minX) / mpp);
     for (let py = 0; py < mapH; py++) set(px + M, py + M, [255, 255, 255], 0.35);
@@ -164,11 +160,15 @@ function main(): void {
       }
     }
   };
-  for (const o of w.objects) {
+  const minCx = Math.floor(bounds.minX / CHUNK_SIZE);
+  const minCz = Math.floor(bounds.minZ / CHUNK_SIZE);
+  const objects = [];
+  for (let z = minCz; z * CHUNK_SIZE < bounds.maxZ; z++) for (let x = minCx; x * CHUNK_SIZE < bounds.maxX; x++) objects.push(...gen.objects(x, z));
+  for (const o of objects) {
     if (o.x < bounds.minX || o.z < bounds.minZ || o.x > bounds.maxX || o.z > bounds.maxZ) continue;
     const [px, py] = toPx(o.x, o.z);
     const info = CATALOG[o.type];
-    if (o.scattered) {
+    if (PLANTS.has(o.type)) {
       disc(px, py, Math.max(0.8, (info.footprint * o.scale * 0.6) / mpp), info.previewColor, 0.8);
     } else if (info.collider.kind === 'box' && (info.collider.size[0] * o.scale) / mpp >= 3) {
       // 箱型のもの（家・橋・桟橋など）は向き付きの長方形で描く
@@ -182,7 +182,7 @@ function main(): void {
     }
   }
   // スポーン（白い十字）
-  const [sx, sy] = toPx(world.spawn.at[0], world.spawn.at[1]);
+  const [sx, sy] = toPx(spawn.x, spawn.z);
   for (let k = -7; k <= 7; k++) {
     for (const o of [-1, 0, 1]) {
       set(sx + k, sy + o, [0, 0, 0]);
@@ -194,18 +194,10 @@ function main(): void {
     set(sx, sy + k, [255, 255, 255]);
   }
 
-  const out = arg('out') ?? join(WORLD_DIR, '..', 'preview', `${name}.png`);
+  const out = arg('out') ?? join(import.meta.dirname, '..', 'preview', 'world.png');
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, PNG.sync.write(png));
   console.log(`${out} (${png.width}x${png.height}, 1px = ${mpp.toFixed(2)}m, 範囲 x ${bounds.minX.toFixed(0)}..${bounds.maxX.toFixed(0)} z ${bounds.minZ.toFixed(0)}..${bounds.maxZ.toFixed(0)})`);
 }
 
-try {
-  main();
-} catch (e) {
-  if (e instanceof WorldDataError) {
-    console.error(e.message);
-    process.exit(1);
-  }
-  throw e;
-}
+main();

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Astel Island</title>
+  <title>Astel</title>
 </head>
 <body>
   <canvas id="game"></canvas>
@@ -11,9 +11,15 @@
   <div id="overlay">
     <div class="panel">
       <p class="kicker">OPEN WORLD PROTOTYPE</p>
-      <h1>アステル島</h1>
+      <h1>アステル</h1>
       <p id="loadingStatus">読み込み中…</p>
       <p id="startPrompt"></p>
+      <form id="seedForm">
+        <label for="seedInput">シード</label>
+        <input id="seedInput" type="text" maxlength="40" autocomplete="off" spellcheck="false">
+        <button type="submit">この世界へ</button>
+        <button type="button" id="seedRandom">おまかせ</button>
+      </form>
       <table class="controls">
         <tr><td>W A S D</td><td>移動</td></tr>
         <tr><td>マウス</td><td>視点 / ホイールで距離</td></tr>

@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HorseAnimator, type HorseAnimInput } from '../src/mount/HorseAnimator.ts';
 import { gaitWeights, horseGallop, horseIdle, horseJump, horseTrot, horseWalk, riderPose, strideLength } from '../src/mount/horsePoses.ts';
-import { loadWorldFiles } from '../scripts/loadWorld.ts';
-import { composeWorld } from '../src/worldgen/compose.ts';
 
 const step = (a: HorseAnimator, input: Partial<HorseAnimInput>, seconds: number) => {
   let pose: Record<string, number> = {};
@@ -66,18 +64,4 @@ describe('HorseAnimator', () => {
     expect(a.gallop).toBeGreaterThan(0.9);
     expect(riderPose(0, 0, 1, 0)['spine.x']).toBeGreaterThan(riderPose(0, 0, 0, 0)['spine.x']);
   });
-});
-
-describe('ワールドの馬', () => {
-  it('どの村にも厩舎があり、その前に馬がいる', () => {
-    const { world, regions } = loadWorldFiles();
-    const w = composeWorld(world, regions);
-    for (const v of ['v1', 'v2', 'v3', 'v4', 'v5', 'v6']) {
-      const stable = w.objects.find((o) => o.type === 'stable' && o.region === v);
-      expect(stable, v).toBeDefined();
-      const horses = w.objects.filter((o) => o.type === 'horse' && o.region === v);
-      expect(horses.length, v).toBeGreaterThan(0);
-      for (const h of horses) expect(Math.hypot(h.x - stable!.x, h.z - stable!.z)).toBeLessThan(10);
-    }
-  }, 60_000);
 });

@@ -1,101 +1,97 @@
-/**
- * 合成済みワールドの「見た目の破綻」を検出する（エラーではなく警告）。
- * AI がデータを編集したあと world:validate で確認できるようにする。
- */
-import { CATALOG } from './catalog.ts';
-import { waterBodyLevel, type ComposedWorld, type WaterBody } from './compose.ts';
-import type { Area, Vec2 } from './schema.ts';
+/** 生成したワールドの破綻を検出する（npm run world:validate とテストで使う） */
+import { hashSeed } from '../core/random.ts';
+import { MAX_GRADE } from './roads.ts';
+import { VILLAGE_CELL } from './settlements.ts';
+import { CHUNK_SIZE, type WorldGenerator } from './WorldGenerator.ts';
 
-function outline(area: Area): Vec2[] {
-  switch (area.kind) {
-    case 'circle':
-      return Array.from({ length: 96 }, (_, i) => {
-        const a = (i / 96) * Math.PI * 2;
-        return [area.at[0] + Math.cos(a) * area.radius, area.at[1] + Math.sin(a) * area.radius] as Vec2;
-      });
-    case 'rect':
-      return [area.min, [area.max[0], area.min[1]], area.max, [area.min[0], area.max[1]]];
-    case 'polygon':
-      return area.points;
+/** 区間 a..b の中で変化が大きい側へ二分していき、残った段差を返す（急なだけの斜面なら 0 に近づく） */
+function jump(f: (t: number) => number, a: number, b: number): number {
+  let fa = f(a);
+  let fb = f(b);
+  for (let i = 0; i < 12; i++) {
+    const m = (a + b) / 2;
+    const fm = f(m);
+    if (Math.abs(fm - fa) > Math.abs(fb - fm)) [b, fb] = [m, fm];
+    else [a, fa] = [m, fm];
   }
+  return Math.abs(fb - fa);
 }
 
-/** 輪郭を約 step m 間隔で辿る */
-function walk(points: Vec2[], closed: boolean, step: number, fn: (x: number, z: number) => void): void {
-  const n = closed ? points.length : points.length - 1;
-  for (let i = 0; i < n; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const k = Math.max(1, Math.ceil(len / step));
-    for (let j = 0; j < k; j++) fn(a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k);
-  }
+export interface WorldReport {
+  warnings: string[];
+  villages: number;
+  roads: number;
+  bridges: number;
 }
 
-function waterLeaks(w: ComposedWorld, body: WaterBody): Vec2[] {
-  const leaks: Vec2[] = [];
-  const others = w.waters.filter((b) => b !== body);
-  const check = (x: number, z: number, level: number) => {
-    if (w.heights.sample(x, z) >= level - 0.2) return;
-    // 隣の水域（池から流れ出す川など）がほぼ同じ水位で続いていれば漏れではない
-    for (const o of others) {
-      const l = waterBodyLevel(o, x, z);
-      if (l !== null && l >= level - 0.5) return;
-    }
-    leaks.push([Math.round(x), Math.round(z)]);
-  };
-  if (body.kind === 'area') {
-    walk(outline(body.area), true, 4, (x, z) => check(x, z, body.level));
-  } else {
-    // 川は両岸（幅の半分だけ外側）を調べる
-    const pts = body.points;
-    for (let i = 0; i < pts.length - 1; i++) {
-      const [ax, az] = pts[i];
-      const [bx, bz] = pts[i + 1];
-      const len = Math.hypot(bx - ax, bz - az) || 1;
-      const nx = -(bz - az) / len;
-      const nz = (bx - ax) / len;
-      const k = Math.ceil(len / 4);
-      for (let j = 0; j <= k; j++) {
-        const t = j / k;
-        const x = ax + (bx - ax) * t;
-        const z = az + (bz - az) * t;
-        const level = body.levels[i] + (body.levels[i + 1] - body.levels[i]) * t;
-        const off = body.width / 2 + 0.5;
-        check(x + nx * off, z + nz * off, level);
-        check(x - nx * off, z - nz * off, level);
+/** 原点から村のセル radius 個ぶんの範囲を調べる */
+export function checkWorld(gen: WorldGenerator, radius: number): WorldReport {
+  const warnings: string[] = [];
+  const at = (x: number, z: number) => `(${x.toFixed(0)}, ${z.toFixed(0)})`;
+  const spawn = gen.spawn();
+  if (gen.height(spawn.x, spawn.z) < 0.5) warnings.push(`開始位置 ${at(spawn.x, spawn.z)} が水辺`);
+
+  const s = gen.settlements;
+  let villages = 0;
+  let roads = 0;
+  let bridges = 0;
+  for (let cj = -radius; cj <= radius; cj++) {
+    for (let ci = -radius; ci <= radius; ci++) {
+      const v = s.village(ci, cj);
+      if (v) {
+        villages++;
+        for (const p of s.layout(v).placements) {
+          const h = gen.height(p.x, p.z);
+          if (Math.abs(h - v.height) > 0.6) warnings.push(`${v.name} の ${p.type} ${at(p.x, p.z)} が敷地の高さと ${(h - v.height).toFixed(1)}m ずれている`);
+        }
+      }
+      for (const dir of [0, 1] as const) {
+        const road = s.road(ci, cj, dir);
+        if (!road) continue;
+        roads++;
+        bridges += road.bridges.length;
+        for (const g of road.segments) {
+          const len = Math.hypot(g.bx - g.ax, g.bz - g.az);
+          if (len > 1 && Math.abs(g.by - g.ay) / len > MAX_GRADE * 1.6) warnings.push(`${road.from} → ${road.to} の道が急すぎる ${at(g.ax, g.az)}`);
+        }
+        for (const p of road.segments) {
+          const x = (p.ax + p.bx) / 2;
+          const z = (p.az + p.bz) / 2;
+          if (gen.height(x, z) < 0.3) warnings.push(`${road.from} → ${road.to} の道が水没している ${at(x, z)}`);
+        }
+        for (const b of road.bridges) {
+          if (gen.height(b.x, b.z) > b.level) warnings.push(`橋が地面に埋まっている ${at(b.x, b.z)}`);
+        }
       }
     }
   }
-  return leaks;
-}
-
-export function checkWorld(w: ComposedWorld): string[] {
-  const warnings: string[] = [];
-  for (const body of w.waters) {
-    const leaks = waterLeaks(w, body);
-    if (leaks.length) {
-      const sample = leaks.slice(0, 4).map(([x, z]) => `(${x}, ${z})`).join(' ');
-      warnings.push(
-        `水域「${body.name}」: 縁の ${leaks.length} 箇所で地面が水面より低く、水が壁のように浮いて見えます。例 ${sample}` +
-          ` → 水域を広げる / 縁を raise する / 水位を下げる`,
-      );
+  // 何本かの直線に沿って、地形の断層（高さの不連続）がないか調べる
+  const reach = (radius + 0.5) * VILLAGE_CELL;
+  for (let i = 0; i < 6; i++) {
+    const c = ((i + 0.5) / 6) * 2 * reach - reach;
+    for (const alongX of [true, false]) {
+      let prev = NaN;
+      for (let t = -reach; t < reach; t += 2) {
+        const [x, z] = alongX ? [t, c] : [c, t];
+        const h = gen.height(x, z);
+        if (Math.abs(h - prev) > 3) {
+          const gap = jump((u) => (alongX ? gen.height(u, c) : gen.height(c, u)), t - 2, t);
+          if (gap > 1) warnings.push(`地形に断層がある ${at(x, z)}（${gap.toFixed(1)}m の段差）`);
+        }
+        prev = h;
+      }
     }
   }
-  const [sx, sz] = w.def.spawn.at;
-  if (w.heights.sample(sx, sz) < w.waterLevelAt(sx, sz)) warnings.push('スポーン地点が水中です');
-  for (const o of w.objects) {
-    if (o.scattered) continue;
-    const name = `${o.region} の ${o.type}${o.id ? ` "${o.id}"` : ''} (${o.x}, ${o.z})`;
-    const spans = o.type === 'pier' || o.type === 'bridge';
-    if (o.y < w.waterLevelAt(o.x, o.z) && o.type !== 'marker') warnings.push(`${name} が水中にあります`);
-    const r = CATALOG[o.type].footprint * o.scale;
-    if (!spans && r > 2 && Math.atan(w.heights.slopeAt(o.x, o.z)) > (20 * Math.PI) / 180) {
-      warnings.push(`${name} の足元が急斜面です（flatten で整地してください）`);
+  // チャンクを抜き取りで調べる
+  const span = ((radius * 2 + 1) * VILLAGE_CELL) / CHUNK_SIZE;
+  for (let i = 0; i < 60; i++) {
+    const cx = (hashSeed(gen.seed, 'cx', i) % span) - Math.floor(span / 2);
+    const cz = (hashSeed(gen.seed, 'cz', i) % span) - Math.floor(span / 2);
+    const tile = gen.chunk(cx, cz);
+    if (tile.heights.some((h) => !Number.isFinite(h) || Math.abs(h) > 600)) warnings.push(`チャンク ${cx},${cz} の高さが異常`);
+    for (const o of gen.objects(cx, cz)) {
+      if (o.type !== 'bridge' && o.y < 0.2) warnings.push(`${o.type} ${at(o.x, o.z)} が水の中`);
     }
   }
-  const ids = new Map<string, number>();
-  for (const o of w.objects) if (o.id) ids.set(o.id, (ids.get(o.id) ?? 0) + 1);
-  for (const [id, n] of ids) if (n > 1) warnings.push(`id "${id}" が ${n} 回使われています`);
-  return warnings;
+  return { warnings, villages, roads, bridges };
 }

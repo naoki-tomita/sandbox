@@ -1,16 +1,16 @@
 # CLAUDE.md — openworld
 
-3D オープンワールド（探索・アクションRPG を目指す）のプロトタイプ。現段階は **ゲームシステムの土台** と、
-**AI（Claude）が手で書くワールドデータ** の仕組みまで。
+3D オープンワールド（探索・アクションRPG を目指す）のプロトタイプ。ワールドは Minecraft と同じ方式で、
+**シード値から、歩いた先をチャンク単位でその場で生成する無限の世界**（見た目はなめらかな地形で、ブロックではない）。
 
 ## ビルド・開発
 
 ```bash
-npm run dev             # 開発サーバ（world/*.json を編集すると自動リロード）
+npm run dev             # 開発サーバ
 npm run build           # tsc + vite build
-npm test                # vitest（worldgen の純関数・当たり判定の座標系・world/ のデータ検証）
-npm run world:validate  # ワールドデータの検証と警告（-- --probe x,z で地点の高さを表示 / -- --strict で警告を失敗扱い）
-npm run world:preview   # 俯瞰画像を preview/ に出力（-- --region 名前 / -- --area x0,z0,x1,z1 / --width px）
+npm test                # vitest（ワールド生成・チャンクの読み込み・当たり判定・アニメーション）
+npm run world:validate  # 複数のシードで生成し、破綻（道の水没・地形の断層・家の浮き…）を検出（-- --seed s / -- --seed s --probe x,z / -- --strict）
+npm run world:preview   # 俯瞰画像を preview/world.png に出力（-- --seed s --at x,z --size m --width px --biome）
 ```
 
 `main` へのマージで `.github/workflows/deploy.yml` が GitHub Pages の `/sandbox/openworld/` に配置する
@@ -22,6 +22,7 @@ three.js（描画）+ Rapier（`@dimforge/rapier3d-compat`、物理）の上に�
 
 ```
 main.ts → Game.ts → { core, physics, world, player, mount, debug } → worldgen → core/random
+                                  world/generatorWorker.ts (Worker) ↗
 ```
 
 | 場所 | 責務 |
@@ -30,33 +31,38 @@ main.ts → Game.ts → { core, physics, world, player, mount, debug } → world
 | `src/core/Loop.ts` | 固定ステップ(60Hz)の物理 + 可変フレーム描画（補間 alpha） |
 | `src/core/Input.ts` | キーボード/マウス → アクション（moveX/moveZ, jump, sprint, look）。タッチはここに足す |
 | `src/physics/Physics.ts` | Rapier World の薄いラッパー。重力はキャラ側で扱う |
-| `src/worldgen/` | **three/Rapier 非依存の純 TS**。ブラウザ・Node(CLI/テスト)共用 |
-| `  schema.ts` | world.json / regions/*.json の型と実行時バリデーション（誤りを全件、パス付きで報告） |
-| `  ops.ts` | 地形編集オペ。`compose.ts` が下地ノイズ + 全オペ → 高さグリッド・地表・水・配置物 |
-| `  checks.ts` | 見た目の破綻の検出（水が浮く、建物が急斜面、id 重複…） |
+| `src/worldgen/` | **three/Rapier 非依存の純 TS**。メインスレッド・Worker・Node(CLI/テスト) 共用 |
+| `  Terrain.ts` | 自然の地形。複数のノイズ（大陸度・侵食・尾根・気温・湿度・川）から任意の座標の高さと気候を求める |
+| `  biome.ts` | バイオームの決め方、地表と植生の確率表、気候による草の色味 |
+| `  settlements.ts` / `roads.ts` | 村・道・遺跡などの配置 / 村どうしを結ぶ経路探索と橋 |
+| `  WorldGenerator.ts` | 上をまとめ、`chunk(cx, cz)`（地形）と `objects(cx, cz)`（配置物）を返す入口 |
+| `  jobs.ts` / `checks.ts` | Worker に頼む仕事の型と実行 / 破綻の検出 |
 | `  catalog.ts` / `surface.ts` | 配置物の種類と寸法・当たり判定 / 地表の種類と色 |
-| `src/world/ChunkManager.ts` | 遠景（全体の低解像度メッシュ）+ 周辺の詳細チャンク + さらに狭い範囲の当たり判定 |
+| `src/world/World.ts` | メインスレッドから見たワールド。読み込み済みチャンクを溜め、高さ・地表・配置物を答える |
+| `src/world/Streamer.ts` / `GeneratorPool.ts` | 視点の周りのタイルを近い順に頼み、届いたものを少しずつ場面に加える / 仕事を Worker に割り振る |
+| `src/world/ChunkManager.ts` | 詳細チャンクと遠景タイルのメッシュ、プレイヤー周辺の当たり判定 |
 | `src/world/textures.ts` | テクスチャの手続き生成（地表 8 種 + 配置物の模様 6 種、色ムラ、水の法線）。起動時に Worker (`textureWorker.ts`) で生成 |
-| `src/world/terrainMaterial.ts` | 地形シェーダー。頂点の地表の重み + テクスチャ配列を画素ごとに高さで混ぜる、急斜面は岩（三方向投影）、バンプ |
+| `src/world/terrainMaterial.ts` | 地形シェーダー。頂点の地表の重み + テクスチャ配列を画素ごとに高さで混ぜる、道は縁までの距離を補間して切り抜く、草に気候の色味、急斜面は岩（三方向投影）、バンプ |
 | `src/world/Grass.ts` | プレイヤー周辺の草（GPU インスタンシング。高さ・密度テクスチャから配置、風で揺れる、花） |
-| `src/world/Props.ts` | 配置物を 256m 区画 × 種類 × パーツで InstancedMesh にまとめて描画。模様はワールド座標の三方向投影 |
-| `src/world/Water.ts` / `Sky.ts` | 水面（波の法線 + 空の映り込み） / 空・太陽・影・フォグ・昼夜・環境マップ |
+| `src/world/Props.ts` | 配置物を区画（256m）× 種類 × パーツで InstancedMesh にまとめて描画。区画ごとに追加・破棄する。模様はワールド座標の三方向投影 |
+| `src/world/Water.ts` / `Sky.ts` | 水面（視点に付いて動く 1 枚の板。波の法線 + 空の映り込み） / 空・太陽・影・フォグ・昼夜・環境マップ |
 | `src/player/` | Rapier のキネマティック・キャラクターコントローラ、アバター、三人称カメラ |
 | `src/player/character/` | キャラクターのモデル（関節の階層）と手続きアニメーション（下記） |
-| `src/mount/` | 乗れる馬（下記）。`Horses` がワールドの `horse` を生成・更新し、`Game` が乗り降りと入力の受け渡しをする |
+| `src/mount/` | 乗れる馬（下記）。`Horses` が配置物の `horse` を出し入れ・更新し、`Game` が乗り降りと入力の受け渡しをする |
 | `src/debug/` | F3 の HUD、T のフリーカメラ |
-| `scripts/` | Node 用 CLI（validate / preview）。`loadWorld.ts` はテストも使う |
+| `scripts/` | Node 用 CLI（validate / preview） |
 
 設計方針:
 - **Game がコンポジションルート**。ECS・イベントバス・DI はまだ入れない（必要になってから）。
 - **worldgen は純関数**。描画・物理から切り離し、決定的（同じ入力 → 同じ結果）に保つ。
 - 当たり判定はプレイヤー周辺（`physicsRadius`）だけ。フリーカメラ移動中は作らない。
+- 頂点・インスタンスの座標はタイルの角からの相対で持つ（原点から遠くても描画の精度が落ちない）。物理は float32 なので、実用上は原点から 100km 程度まで。
 - 遠景メッシュは詳細チャンクが敷き詰まった半径の内側をシェーダーで discard して重なりを避けている。
-- Rapier の heightfield は **z 方向の添字が最も速く変わる** 並び（`ChunkManager.buildColliders`）。`test/physics.test.ts` で担保。
+- Rapier の heightfield は **z 方向の添字が最も速く変わる** 並び（`ChunkManager.buildColliders`）。`test/streaming.test.ts` で担保。
 
 ### URL パラメータ（動作確認用）
 
-`?x=..&z=..` 開始位置、`&facing=度`、`&t=時`、`&debug=1`（HUD と marker）、
+`?seed=..` シード（数字でも文字列でもよい。省略するとランダムに決めて URL に書き込む）、`&x=..&z=..` 開始位置、`&facing=度`、`&t=時`、`&debug=1`（HUD）、
 `&free=1&h=高さ&pitch=見下ろす角度`（フリーカメラで開始）、`&autoplay=1`（ポインターロックなしで開始。自動テスト用）、
 `&quality=low`（草 1/4・影の解像度半分。Playwright のソフトウェア描画ではこれを付けないと 1 フレームに数十秒かかる）。
 `window.game` から `Game` を参照できる。Playwright で確認する場合はソフトウェア描画なので fps は数フレーム程度になる。
@@ -78,6 +84,7 @@ main.ts → Game.ts → { core, physics, world, player, mount, debug } → world
 
 - 操作: 馬の近くで `E` で乗る / 降りる。乗馬中は `W`（カメラの向き基準）で速歩、`Shift` で襲歩、`Space` で跳躍（柵を越えられる）。
   `Q` は指笛で、最後に乗った馬（いなければ近くの馬）が駆け寄ってくる（`whistleRange` 以内）。
+- `Horses.ts`: 村の区画が読み込まれると厩舎の前に出て、大きく離れると消える（最後に乗った馬は残る）。
 - `Horse.ts`: 馬 1 頭。プレイヤーとは別のキネマティック・キャラクターコントローラ（太めの縦カプセル）を持つ。
   向いている方向へしか進まず、入力の方向へは旋回速度の範囲で向きを変える。**深い水（`maxWadeDepth` 超）の手前で止まる** ので川は橋で渡る。
   登れる斜面は人より緩い（`maxSlopeDeg`）。当たり判定はプレイヤー周辺にしか無いので、遠くの馬は高さグリッドに沿わせて動かす。
@@ -91,106 +98,49 @@ main.ts → Game.ts → { core, physics, world, player, mount, debug } → world
 
 ---
 
-## ワールド編集ガイド（AI 向け）
+## ワールド生成のしくみ
 
-ワールドは `world/world.json` と `world/regions/*.json` の **テキストデータ** で定義する。
-ゲームはロード時に「下地ノイズ → border → regions を順に適用」して地形を決定的に合成する。
+### 守ること
+
+- **同じシードなら、どの順番で・どのスレッドで生成しても同じ結果**。`Math.random()` や時刻、生成済みの隣のチャンクに依存しない。
+  乱数は `hashSeed(seed, 用途, 座標…)` から作る。
+- **1 点の計算は局所的に**。`Terrain.sample(x, z)` は座標だけで決まる。村や道のように広がりのあるものは大きな格子（セル）ごとに抽選し、
+  影響範囲をセルの内側（道は 2 つのセルの内側）に収める。これで、ある地点を調べるのに必要なセルが限られ、チャンクの境目も一致する。
+- 高さは **連続** にする。条件分岐で効果を打ち切るときは、その手前で影響を 0 まで落とす（怠ると断層ができる。`checks.ts` が検出する）。
+- 生成のルールを変えると、同じシードでも世界が変わる（保存データを入れるときは版の管理が必要）。
 
 ### 座標系
 
-- 地図は x, z ともに `0..size`（現在 5120m）。y は上。単位はメートル。左上（北西）が始まりの村。
-- プレビュー画像は **左上が (0, 0)、右へ +x、下へ +z**。目盛りの数字はワールド座標。
-- 向き（`rotation` / `facing`、度）: **0 = +Z を向く、90 = +X を向く**。建物の正面（扉）は +Z 側。
-- 海面は `seaLevel`（既定 0）。外周 `border.width` の範囲は海へ沈む。
+x, z は無限（負もある）。y が上、単位はメートル。海面は世界のどこでも y = 0。
+向き（ラジアン）は **0 = +Z、π/2 = +X**。建物の正面（扉）は +Z 側。プレビュー画像は右へ +x、下へ +z。
 
-### world.json
+### 段階
 
-`size`, `cellSize`(2m), `seed`, `seaLevel`, `base`（下地ノイズ: height, amplitude, scale, octaves…）,
-`border`（width, depth）, `spawn`（at, facing）, `regions`（**適用順**のリスト。ファイル名から .json を除いたもの）。
+1. **自然の地形**（`Terrain.sample`）: 大陸度 → 標高の基本形（`CONTINENT` の折れ線）、侵食 → 丘の大きさと山の有無、尾根ノイズ → 山、
+   湖のノイズ → 窪地、川のノイズが 0 になる線 → 川（海面より低く削ると水が見える。谷の幅は両側の高さに合わせる）。
+2. **村**（`Settlements.village`、1280m のセルごと）: 候補地のうち、周囲が乾いていて最も平らな所。`layout` が家・井戸・厩舎・畑・看板を並べる。
+3. **道**（`findRoad`）: 右隣・下隣の村へ A* で経路を探し（急坂と水は高コスト）、曲線にならし、水の上は `bridge` を並べる。
+   長い橋（5 個超）が要るなら道は作らない。
+4. **造成**（`Settlements.shape`）: 道と村の敷地に合わせて地形をならす。
+5. **バイオーム**（`pickBiome`）: 標高・内陸度・気温・湿度から決め、地表と植生が決まる。
+6. **遺跡など**（`Settlements.landmark`、640m のセルごと）: 石柱の輪・野営地・見張り塔・海辺の灯台。
+7. **植生**（`WorldGenerator.objects`）: 8m 四方ごとに 1 回抽選。
 
-### region ファイル
+### 読み込みの層（`config.ts` の `chunk`）
 
-```json
-{
-  "name": "start_village",
-  "description": "何のための地域か",
-  "ops":     [ 地形オペ… ],
-  "paint":   [ 地表の塗り… ],
-  "water":   [ 湖など… ],
-  "objects": [ 個別配置… ],
-  "scatter": [ ばらまき配置… ]
-}
-```
+| 層 | タイル | 間隔 | 範囲 | 作る場所 |
+|---|---|---|---|---|
+| 詳細な地形 | 64m | 2m | 半径 384m | Worker |
+| 配置物 | 256m | - | 半径 1200m | Worker |
+| 遠景 | 512m | 16m | 半径 2800m（霧の果て） | Worker |
+| 当たり判定 | 64m | 2m | 周囲 3×3 | メインスレッド（同期。通常は読み込み済みの詳細チャンクを使う） |
 
-どの要素にも `"note"` を書ける（無視される。意図のメモに使う）。未知のキーはエラーになる（typo 検出）。
+### 変更の手順
 
-**領域（area）の書き方**（オペ・paint・water・scatter 共通。どれか 1 つ）:
-`"at": [x, z], "radius": r` / `"rect": [x0, z0, x1, z1]` / `"polygon": [[x, z], ...]`
-
-**地形オペ**（`ops`、上から順に適用。後のオペは前の結果に作用する）:
-
-| op | 主なパラメータ | 効果 |
-|---|---|---|
-| `raise` / `lower` | area, amount, falloff(30) | 領域を一様に盛る/掘る。縁は falloff(m) で馴染む |
-| `hill` | at, radius, height | なだらかな丘（cos 形） |
-| `mountain` | at, radius, height, sharpness(1.5), roughness(0.35) | 尾根ノイズ付きの山。sharpness が大きいほど尖る |
-| `flatten` | area, height(省略時は領域の平均), falloff(25), strength(1) | 整地（村・広場の敷地） |
-| `plateau` | area, height, falloff(6) | 台地。周囲を崖にする（下げはしない） |
-| `path` | points, width, falloff(8), mode(flatten/carve), depth(0), heights | 道。heights 省略時は地形に沿ってなだらかにする |
-| `river` | name, points, width(8), depth(1.5), falloff(16), levels | 川。水路を掘り、**水面も自動生成**。水位は地形から自動（下流へ単調に下がる） |
-| `smooth` | area, falloff(20), iterations(3) | 平滑化 |
-| `noise` | area, amplitude, scale(60), falloff(30) | 起伏を足す（荒れ地・崖の表情） |
-
-**paint**: `{ "surface": "road", "points": [...], "width": 4 }` または `{ "surface": "forest", <area> }`。
-地表: `grass forest dirt road sand rock snow riverbed`。塗られていない所は高さと傾斜から自動。
-area の塗りは境界が `jitter`(20m) だけノイズで揺れる（自然な境界にするため）。
-
-**water**: `{ "name": "東の湖", <area>, "level": 5 }`。水面は平面なので、**領域の縁の地面が水位より高くなるよう**
-領域を広めに取る（地面より下の部分だけ見える）。川は `river` オペを使う。
-
-**objects**: `{ "type": "house", "at": [x, z], "rotation": 90, "scale": 1, "y": 0, "level": 5, "id": "…", "props": {…} }`。
-y は地面からのオフセット、`level` は絶対高さ（指定すると地面を無視。桟橋・橋に使う）。`id` はクエスト等から参照するための一意名。
-種類と寸法は `catalog.ts`:
-`pine oak bush rock boulder house tower well sign campfire marker lighthouse pier bridge fence ruin_wall ruin_pillar tent barrel crate stable horse`
-（marker はゲーム中不可視の目印。pier / bridge は中心に置き +Z 方向に延びる。床の上を歩ける。
-`horse` は乗れる馬で、`rotation` の向きに立ち、`props.coat` で毛色 `bay chestnut black grey dun` を選ぶ。`stable` は厩舎で、馬はその前に置く）。
-
-**scatter**: `{ "type": "pine", <area>, "density": 5, "scale": [0.8, 1.25], "maxSlope": 30, "avoid": [...], "onlyOn": [...], "exclude": [<area>, ...] }`。
-density は 1000m² あたりの個数。水中・急斜面・`avoid` の地表（既定 road sand rock snow）・個別配置物の周囲は自動で避ける。
-`exclude` の領域（村の敷地など）には置かない。マップが広いので密度は控えめに（配置物の合計は数万個まで）。
-
-### 現在のワールド構成（アステル島）
-
-| region | 内容 |
-|---|---|
-| `landforms` | 中央の高台、南北の山脈（v1 と v2 を隔てる）と峠の鞍部、なだらかな丘、池の湖底 |
-| `wilds` | 森の塗り（広い塗りなので早い順番）と植生の scatter（村の敷地は exclude） |
-| `roads` | 6 つの村を環状に結ぶ街道（v1→v2 は峠越え）。川より前に置く |
-| `waterways` | 中央の池と、池の南岸から南の海へ流れる唯一の川 |
-| `river_crossing` | 南の街道（v5↔v6）が川を渡る橋と取り付け道 |
-| `v1`〜`v6` | 村（アステル村・峠の村ハイデ・港町ノルン・森の村リンデ・川辺の村ソラ・東の町オステン） |
-| `norn_harbor` | 港町ノルンの浜・桟橋・灯台 |
-
-村は「整地（falloff を大きく取って周囲となだらかにつなぐ）→ 広場 → 道の方向を避けて家を円周に並べる → 井戸・看板・樽」の形。
-各村に厩舎（道と家から最も離れた方向の外側、開いた面を広場へ向ける）があり、その前に馬が 1〜2 頭いる。
-道は数十 m 間隔の点列にすると地形に沿う（間隔が粗いと切り通し・盛り土が大きくなる）。
-
-### 編集の手順
-
-1. どこを作るか決め、`npm run world:validate -- --probe x,z ...` で現地の高さを調べる。
-2. region を追加/編集する（新しいファイルは world.json の `regions` に追加。順番に注意）。
-3. `npm run world:validate` — エラーと警告（水が浮く・建物が急斜面・スポーンが水中…）を 0 にする。
-4. `npm run world:preview`（全体）/ `-- --region 名前`（拡大）で画像を出力し、Read で見て意図どおりか確認する。
-5. 必要ならゲームで確認: `npm run dev` → `?x=..&z=..&debug=1` や `?free=1&x=..&z=..&h=80&pitch=35`。
-6. `npm test`（`test/world-data.test.ts` が world/ の検証と警告 0 を確認する）。
-
-コツ:
-- 大地形（山・湖の窪地）は早い region（`landforms`）、整地・道は後の region に置く。道は地形を削るので最後の方に。
-- 建物は `flatten` した敷地の上に置く（急斜面だと警告が出る）。
-- 何もしないと単なる起伏になるので、山・谷・川・台地・森などの「形」をはっきり作ると地域の個性が出る。
-- paint は region の順に上書きされる。広い塗り（森など）は早い region に、道や広場の塗りは後の region に置く（今は `wilds` を `landforms` の直後に置いている）。
-- 川を横切る道は、川より前の region（`trails`）に置く。橋の両端の高さは川の後の region（`river_crossing`）の path で揃え、`bridge` を `level` 付きで置く。
-  橋は川に直角に架け、取り付け道の falloff は小さく（川床を埋めないように）。
+1. `src/worldgen/` を編集する（バイオームを足すなら `biome.ts` の `BIOMES` / `BIOME_INFO` / `pickBiome` と、`world-preview.ts` の色。
+   配置物を足すなら `catalog.ts` と `Props.ts` の `buildModels`）。
+2. `npm run world:validate` で警告 0、`npm run world:preview -- --seed 1 --size 9000` の画像を Read で見て確認する。
+3. `npm test`。ゲーム内は `npm run dev` → `?seed=1&free=1&x=..&z=..&h=60&pitch=20`。
 
 ## three.js / 依存のバージョン
 

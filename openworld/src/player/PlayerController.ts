@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CONFIG } from '../config.ts';
 import type { Input } from '../core/Input.ts';
 import { RAPIER, type Physics } from '../physics/Physics.ts';
-import type { ComposedWorld } from '../worldgen/compose.ts';
+import type { World } from '../world/World.ts';
 
 export type MoveMode = 'ground' | 'air' | 'swim';
 
@@ -27,7 +27,7 @@ export class PlayerController {
 
   constructor(
     physics: Physics,
-    private readonly world: ComposedWorld,
+    private readonly world: World,
   ) {
     const p = CONFIG.player;
     this.centerOffset = p.halfHeight + p.radius;
@@ -46,7 +46,7 @@ export class PlayerController {
   }
 
   /** 地面の上（y を指定すればその高さ）に置き直す（スポーン・テレポート・下馬） */
-  teleport(x: number, z: number, facing = this.facing, y = this.world.heights.sample(x, z) + 0.2): void {
+  teleport(x: number, z: number, facing = this.facing, y = this.world.heightAt(x, z) + 0.2): void {
     this.position.set(x, y, z);
     this.prev.copy(this.position);
     this.velocity.set(0, 0, 0);
@@ -133,7 +133,7 @@ export class PlayerController {
     }
 
     // 地形を突き抜けた場合の保険
-    const ground = this.world.heights.sample(this.position.x, this.position.z);
+    const ground = this.world.heightAt(this.position.x, this.position.z);
     if (this.position.y < ground - 2) this.teleport(this.position.x, this.position.z);
   }
 

@@ -13,7 +13,8 @@ export interface TerrainUniforms {
 }
 
 /**
- * 地形マテリアル。頂点の地表の重み（splatA/splatB）とテクスチャ配列から画素ごとに色を決める。
+ * 地形マテリアル。頂点の地表の重み（splatA/splatB。中身は TerrainTile を参照）とテクスチャ配列から画素ごとに色を決める。
+ * - 草と森は気候の色味（tint）を掛ける
  * - 境界はテクスチャの凹凸の高さで切り替える（高い方が勝つ）ので自然に入り組む
  * - 急斜面は画素単位で岩にする（岩は三方向投影で崖でも伸びない）
  * - 大きな色ムラで繰り返し模様を目立たなくする
@@ -37,6 +38,8 @@ export function createTerrainMaterial(tex: TextureSet, hole: TerrainUniforms | n
         `#include <common>
 attribute vec4 splatA;
 attribute vec4 splatB;
+attribute vec3 tint;
+varying vec3 vTint;
 varying vec4 vSplatA;
 varying vec4 vSplatB;
 varying vec3 vTWorld;
@@ -47,6 +50,7 @@ varying vec3 vTNormal;`,
         `#include <begin_vertex>
 vSplatA = splatA;
 vSplatB = splatB;
+vTint = tint;
 vTWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;
 vTNormal = normal;`,
       );
@@ -61,6 +65,7 @@ uniform vec2 uFocus;
 uniform float uHoleRadius;
 varying vec4 vSplatA;
 varying vec4 vSplatB;
+varying vec3 vTint;
 varying vec3 vTWorld;
 varying vec3 vTNormal;
 float gTerrainH = 0.0;
@@ -95,7 +100,11 @@ if (uHoleRadius > 0.0 && distance(vTWorld.xz, uFocus) < uHoleRadius) discard;
   vec3 n = normalize(vTNormal);
   vec4 macro = texture(uMacro, vTWorld.xz / 160.0);
   vec4 macro2 = texture(uMacro, vTWorld.xz / 830.0 + 0.37);
-  float w[8] = float[8](vSplatA.x, vSplatA.y, vSplatA.z, vSplatA.w, vSplatB.x, vSplatB.y, vSplatB.z, vSplatB.w);
+  float w[8] = float[8](vSplatA.x, vSplatA.y, vSplatA.z, 0.0, vSplatB.x, vSplatB.y, vSplatB.z, vSplatB.w);
+  // 道は「縁までの距離」を画素ごとに補間して切り抜く（格子の向きに関係なく滑らかな縁になる）。縁はノイズで少し揺らす
+  float road = smoothstep(-0.45, 0.45, vSplatA.w + (macro.g - 0.5) * 0.8);
+  for (int i = 0; i < 8; i++) w[i] *= 1.0 - road;
+  w[${SURFACE_INDEX.road}] = road;
   // 急斜面は岩（境界はノイズで揺らす）。道・雪は残す
   float steep = smoothstep(0.28, 0.42, 1.0 - n.y + (macro.b - 0.5) * 0.12);
   w[${SURFACE_INDEX.rock}] += steep * 1.5 * (1.0 - w[${SURFACE_INDEX.road}]);
@@ -106,6 +115,7 @@ if (uHoleRadius > 0.0 && distance(vTWorld.xz, uFocus) < uHoleRadius) discard;
     v[i] = -1.0;
     if (w[i] > 0.02) {
       t[i] = terrainLayer(i, vTWorld, n);
+      if (i == ${SURFACE_INDEX.grass} || i == ${SURFACE_INDEX.forest}) t[i].rgb *= vTint;
       v[i] = w[i] + t[i].a * 0.55;
       top = max(top, v[i]);
     }

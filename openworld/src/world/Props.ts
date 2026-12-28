@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry32 } from '../core/random.ts';
+import { hashSeed, mulberry32 } from '../core/random.ts';
 import type { ObjectType } from '../worldgen/catalog.ts';
-import type { ComposedWorld } from '../worldgen/compose.ts';
+import type { PlacedObject } from '../worldgen/settlements.ts';
 import { SURFACE_INDEX } from '../worldgen/surface.ts';
 import type { TextureSet } from './textureSet.ts';
 import { patternLayer, type PropPattern } from './textures.ts';
@@ -97,6 +97,32 @@ function buildModels(): Record<ObjectType, Part[]> {
         vary: 0.15,
       },
     ],
+    snow_pine: [
+      { geo: at(cyl(0.2, 0.36, 3.2, 7), 0, 1.6, 0), color: C.trunk, pattern: 'bark', tile: 1.5 },
+      {
+        geo: merge(
+          at(new THREE.ConeGeometry(2.6, 3.6, 8).rotateY(0.3), 0, 3.4, 0),
+          at(new THREE.ConeGeometry(2.2, 3.4, 8).rotateY(0.9), 0.1, 5.0, 0.05),
+          at(new THREE.ConeGeometry(1.7, 3.0, 8).rotateY(0.2), -0.05, 6.6, 0),
+          at(new THREE.ConeGeometry(1.1, 2.6, 7).rotateY(1.3), 0, 8.1, -0.05),
+        ),
+        color: 0x3a6250,
+        pattern: 'leaves',
+        tile: 2,
+        vary: 0.12,
+      },
+      {
+        // 枝の上に積もった雪（葉より少し大きく、下端を短くした円錐）
+        geo: merge(
+          at(new THREE.ConeGeometry(1.75, 2.3, 8).rotateY(0.3), 0, 4.2, 0),
+          at(new THREE.ConeGeometry(1.5, 2.2, 8).rotateY(0.9), 0.1, 5.75, 0.05),
+          at(new THREE.ConeGeometry(1.15, 1.95, 8).rotateY(0.2), -0.05, 7.25, 0),
+          at(new THREE.ConeGeometry(0.85, 1.9, 7).rotateY(1.3), 0, 8.6, -0.05),
+        ),
+        color: 0xeef3f8,
+        vary: 0.03,
+      },
+    ],
     oak: [
       {
         geo: merge(
@@ -120,6 +146,47 @@ function buildModels(): Record<ObjectType, Part[]> {
         pattern: 'leaves',
         tile: 2.5,
         vary: 0.15,
+      },
+    ],
+    acacia: [
+      {
+        geo: merge(
+          at(cyl(0.2, 0.34, 3.4, 7).rotateZ(0.12), 0.1, 1.7, 0),
+          at(cyl(0.1, 0.17, 2.6, 5).rotateZ(0.75), -1.0, 4.0, 0),
+          at(cyl(0.1, 0.17, 2.4, 5).rotateZ(-0.8), 0.7, 4.0, 0.2),
+        ),
+        color: 0x7a5a3a,
+        pattern: 'bark',
+        tile: 1.5,
+      },
+      {
+        geo: merge(
+          at(lump(2.5, 1, 41).scale(1.1, 0.24, 1.1), -1.4, 5.1, 0),
+          at(lump(2.2, 1, 42).scale(1.1, 0.24, 1.1), 1.5, 4.9, 0.4),
+          at(lump(1.8, 1, 43).scale(1.1, 0.26, 1.1), 0.1, 5.7, -0.5),
+        ),
+        color: 0x7f8f3a,
+        pattern: 'leaves',
+        tile: 2.5,
+        vary: 0.15,
+      },
+    ],
+    cactus: [
+      {
+        geo: merge(
+          at(cyl(0.3, 0.34, 3.4, 9), 0, 1.7, 0),
+          at(new THREE.SphereGeometry(0.3, 9, 5), 0, 3.4, 0),
+          at(cyl(0.17, 0.17, 0.8, 7).rotateZ(Math.PI / 2), 0.55, 1.5, 0),
+          at(cyl(0.19, 0.19, 1.3, 7), 0.9, 2.1, 0),
+          at(new THREE.SphereGeometry(0.19, 7, 4), 0.9, 2.75, 0),
+          at(cyl(0.17, 0.17, 0.7, 7).rotateZ(Math.PI / 2), -0.5, 1.9, 0),
+          at(cyl(0.18, 0.18, 0.9, 7), -0.8, 2.3, 0),
+          at(new THREE.SphereGeometry(0.18, 7, 4), -0.8, 2.75, 0),
+        ),
+        color: 0x4f8a4a,
+        pattern: 'leaves',
+        tile: 1,
+        vary: 0.12,
       },
     ],
     bush: [
@@ -224,7 +291,6 @@ function buildModels(): Record<ObjectType, Part[]> {
       },
       { geo: merge(at(new THREE.ConeGeometry(0.35, 0.9, 6), 0, 0.55, 0), at(new THREE.ConeGeometry(0.2, 0.6, 5), 0.15, 0.5, 0.1)), color: 0xff8a20, emissive: 0xff6a00 },
     ],
-    marker: [{ geo: at(new THREE.SphereGeometry(0.6, 10, 8), 0, 1, 0), color: 0xff00ff, emissive: 0xaa00aa }],
     lighthouse: [
       { geo: at(cyl(3.4, 3.6, 1.2, 16), 0, 0.6, 0), color: C.darkStone, pattern: 'stonework', tile: 2 },
       {
@@ -238,15 +304,6 @@ function buildModels(): Record<ObjectType, Part[]> {
       { geo: at(cyl(1.4, 1.4, 2.0, 10), 0, 16.8, 0), color: 0xfff2b0, emissive: 0xffc860 },
       { geo: at(new THREE.ConeGeometry(1.8, 1.8, 12), 0, 18.7, 0), color: C.red },
       { geo: merge(at(box(0.9, 2.1, 0.3), 0, 2.2, 3.0), at(box(0.5, 0.9, 0.3), 0, 7.5, 2.5), at(box(0.5, 0.9, 0.3), 0, 11.5, 2.15)), color: C.window },
-    ],
-    pier: [
-      { geo: at(box(3, 0.3, 20), 0, -0.15, 0), color: C.wood, pattern: 'wood', tile: 1.5, vary: 0.05 },
-      {
-        geo: merge(...[-1.4, 1.4].flatMap((x) => Array.from({ length: 6 }, (_, i) => at(cyl(0.16, 0.16, 7, 6), x, -3.4, -9.5 + i * 3.8)))),
-        color: C.darkWood,
-        pattern: 'bark',
-        tile: 1.5,
-      },
     ],
     bridge: [
       { geo: at(box(3.2, 0.35, 16), 0, -0.18, 0), color: C.wood, pattern: 'wood', tile: 1.5 },
@@ -363,10 +420,7 @@ function buildModels(): Record<ObjectType, Part[]> {
   };
 }
 
-const SINK: Partial<Record<ObjectType, number>> = { pine: 0.3, oak: 0.3, bush: 0.2, rock: 0.15, boulder: 0.5, ruin_pillar: 0.1 };
-
-/** 区画の一辺 (m)。区画ごとに InstancedMesh を分けて視錐台カリング（影の描画も含む）を効かせる */
-const SECTOR = 256;
+const SINK: Partial<Record<ObjectType, number>> = { pine: 0.3, snow_pine: 0.3, oak: 0.3, acacia: 0.3, cactus: 0.2, bush: 0.2, rock: 0.15, boulder: 0.5, ruin_pillar: 0.1 };
 
 function createPropMaterial(part: Part, tex: TextureSet): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true });
@@ -422,69 +476,65 @@ varying vec3 vPNormal;`,
   return mat;
 }
 
-/** これより遠い区画の配置物は描かない (m)。霧でほぼ見えない距離 */
-const DRAW_DISTANCE = 1600;
-
+/** 配置物の描画。読み込まれた区画ごとにまとめて作り、離れたら捨てる */
 export class Props {
-  private readonly markers: THREE.InstancedMesh[] = [];
-  private readonly sectors: { mesh: THREE.InstancedMesh; x: number; z: number }[] = [];
-  private markersVisible = false;
-  readonly count: number;
+  private readonly models = buildModels();
+  private readonly materials = new Map<Part, THREE.MeshLambertMaterial>();
+  private readonly sectors = new Map<string, { group: THREE.Group; count: number }>();
+  count = 0;
 
-  constructor(scene: THREE.Scene, world: ComposedWorld, tex: TextureSet) {
-    const models = buildModels();
-    const groups = new Map<string, { type: ObjectType; objects: typeof world.objects }>();
-    for (const o of world.objects) {
-      const key = `${o.type}:${Math.floor(o.x / SECTOR)},${Math.floor(o.z / SECTOR)}`;
-      let g = groups.get(key);
-      if (!g) groups.set(key, (g = { type: o.type, objects: [] }));
-      g.objects.push(o);
+  constructor(
+    private readonly scene: THREE.Scene,
+    private readonly tex: TextureSet,
+  ) {}
+
+  /** 区画を追加する。(x0, z0) は区画の角（原点から遠くても精度が落ちないよう、ここからの相対座標で置く） */
+  add(key: string, x0: number, z0: number, objects: PlacedObject[]): void {
+    const byType = new Map<ObjectType, PlacedObject[]>();
+    for (const o of objects) {
+      const list = byType.get(o.type);
+      if (list) list.push(o);
+      else byType.set(o.type, [o]);
     }
-    this.count = world.objects.length;
-    const materials = new Map<Part, THREE.MeshLambertMaterial>();
+    const group = new THREE.Group();
+    group.position.set(x0, 0, z0);
+    group.name = `props-${key}`;
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);
     const color = new THREE.Color();
-    for (const [key, { type, objects }] of groups) {
-      const rand = mulberry32(objects.length * 7919 + key.length);
-      for (const part of models[type]) {
-        let mat = materials.get(part);
-        if (!mat) materials.set(part, (mat = createPropMaterial(part, tex)));
-        const mesh = new THREE.InstancedMesh(part.geo, mat, objects.length);
-        objects.forEach((o, i) => {
+    const rand = mulberry32(hashSeed(key));
+    for (const [type, list] of byType) {
+      for (const part of this.models[type]) {
+        let mat = this.materials.get(part);
+        if (!mat) this.materials.set(part, (mat = createPropMaterial(part, this.tex)));
+        const mesh = new THREE.InstancedMesh(part.geo, mat, list.length);
+        list.forEach((o, i) => {
           q.setFromAxisAngle(up, o.rotation);
           const s = o.scale;
-          m.compose(new THREE.Vector3(o.x, o.y - (SINK[type] ?? 0) * s, o.z), q, new THREE.Vector3(s, s, s));
+          m.compose(new THREE.Vector3(o.x - x0, o.y - (SINK[type] ?? 0) * s, o.z - z0), q, new THREE.Vector3(s, s, s));
           mesh.setMatrixAt(i, m);
           color.set(part.color).multiplyScalar(1 + (rand() - 0.5) * 2 * (part.vary ?? 0));
           mesh.setColorAt(i, color);
         });
         mesh.computeBoundingSphere();
-        mesh.castShadow = type !== 'marker' && !part.emissive;
+        mesh.castShadow = !part.emissive;
         mesh.receiveShadow = true;
-        mesh.name = `props-${key}`;
-        if (type === 'marker') {
-          mesh.visible = false;
-          this.markers.push(mesh);
-        }
-        const [sx, sz] = key.split(':')[1].split(',').map(Number);
-        this.sectors.push({ mesh, x: (sx + 0.5) * SECTOR, z: (sz + 0.5) * SECTOR });
-        scene.add(mesh);
+        group.add(mesh);
       }
     }
+    this.scene.add(group);
+    this.sectors.set(key, { group, count: objects.length });
+    this.count += objects.length;
   }
 
-  /** marker（イベント用の目印）の表示切り替え（デバッグ用） */
-  setMarkersVisible(v: boolean): void {
-    this.markersVisible = v;
-  }
-
-  /** 遠い区画を隠す。marker はデバッグ表示中だけ */
-  update(focus: THREE.Vector3): void {
-    for (const s of this.sectors) {
-      const near = Math.hypot(s.x - focus.x, s.z - focus.z) < DRAW_DISTANCE;
-      s.mesh.visible = near && (!this.markers.includes(s.mesh) || this.markersVisible);
-    }
+  remove(key: string): void {
+    const s = this.sectors.get(key);
+    if (!s) return;
+    this.scene.remove(s.group);
+    // ジオメトリとマテリアルは全区画で共有しているので、インスタンスのデータだけ捨てる
+    for (const c of s.group.children) (c as THREE.InstancedMesh).dispose();
+    this.sectors.delete(key);
+    this.count -= s.count;
   }
 }

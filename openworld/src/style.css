@@ -64,6 +64,37 @@ h1 {
 #overlay.ready #startPrompt { animation: pulse 1.8s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: 0.55; } }
 
+#seedForm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 0.8rem;
+}
+#seedForm label { color: var(--muted); }
+#seedForm input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  color: var(--ink);
+  font: inherit;
+}
+#seedForm button {
+  padding: 6px 10px;
+  background: none;
+  border: 1px solid rgba(232, 183, 92, 0.5);
+  border-radius: 4px;
+  color: var(--accent);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#seedForm button:hover { background: rgba(232, 183, 92, 0.15); }
+#seedForm :is(input, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
 .controls {
   width: 100%;
   border-collapse: collapse;
