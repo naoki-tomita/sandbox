@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // キャプチャからはこのアプリのウィンドウが除かれるので、訳を表示したままでも読み直せる
         let image = try await ScreenCapture.capture(screen)
         let lines = try await TextRecognizer.recognize(in: image, size: screen.frame.size)
-        return TextBlockGrouper.group(lines)
+        return TextBlockGrouper.group(lines, lineGap: GroupingSettings.lineGap)
     }
 
     /// 一定間隔で画面を読み直し、文章が変わったら訳し直す

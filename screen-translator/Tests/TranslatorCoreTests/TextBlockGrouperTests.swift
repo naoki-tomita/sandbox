@@ -154,6 +154,31 @@ final class TextBlockGrouperTests: XCTestCase {
         XCTAssertEqual(blocks.map(\.text), ["HP 120", "MP 45"])
     }
 
+    func testFontSizeMultipleSplitsLinesThatAutoWouldMerge() {
+        // すき間 20 (文字の高さと同じ)。自動なら "the" で終わるのでつなげる
+        let lines = [
+            TextLine(text: "You must bring the", rect: CGRect(x: 100, y: 500, width: 200, height: 20)),
+            TextLine(text: "Crystal of Light to the temple.", rect: CGRect(x: 100, y: 540, width: 320, height: 20)),
+        ]
+
+        XCTAssertEqual(TextBlockGrouper.group(lines, lineGap: .auto).count, 1)
+        XCTAssertEqual(TextBlockGrouper.group(lines, lineGap: .fontSizeMultiple(0.5)).count, 2)
+        XCTAssertEqual(TextBlockGrouper.group(lines, lineGap: .fontSizeMultiple(1.2)).count, 1)
+    }
+
+    func testFontSizeMultipleMergesWidelySpacedLines() {
+        // すき間 30 (文字の高さの 1.5 倍)。文末で終わるので、自動では別の段落
+        let lines = [
+            TextLine(text: "The gate is sealed.", rect: CGRect(x: 100, y: 500, width: 200, height: 20)),
+            TextLine(text: "Only the king may open it.", rect: CGRect(x: 100, y: 550, width: 300, height: 20)),
+        ]
+
+        XCTAssertEqual(TextBlockGrouper.group(lines, lineGap: .auto).count, 2)
+        XCTAssertEqual(TextBlockGrouper.group(lines, lineGap: .fontSizeMultiple(2.0)).map(\.text), [
+            "The gate is sealed. Only the king may open it.",
+        ])
+    }
+
     func testJoinsHyphenatedWords() {
         XCTAssertEqual(TextBlockGrouper.joined("extra-", "ordinary"), "extraordinary")
         XCTAssertEqual(TextBlockGrouper.joined("HP -", "10"), "HP - 10")

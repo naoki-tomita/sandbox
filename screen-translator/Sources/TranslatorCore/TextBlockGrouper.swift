@@ -27,19 +27,27 @@ public struct TextBlock: Equatable {
     }
 }
 
+/// 上下の行を別の段落とみなす、行と行のすき間の大きさ
+public enum LineGapThreshold: Equatable {
+    /// 文の中身に応じて決める (ふつうは文字の高さの 0.8 倍、文の途中の改行なら 1.3 倍まで)
+    case auto
+    /// すき間が文字の高さのこの倍数以上なら、文の中身によらず別の段落にする
+    case fontSizeMultiple(CGFloat)
+}
+
 /// OCR の行を、翻訳の単位になる段落にまとめる。
 /// 行ごとに翻訳すると文の途中で切れて訳が崩れるので、ゲームのセリフ枠のような
 /// 複数行の文章は 1 つにまとめてから翻訳する。一方でメニュー項目のような
 /// 別々の短い文はまとめない。位置と文字の大きさに加えて、文の中身も手がかりにする。
 public enum TextBlockGrouper {
-    public static func group(_ lines: [TextLine]) -> [TextBlock] {
+    public static func group(_ lines: [TextLine], lineGap: LineGapThreshold = .auto) -> [TextBlock] {
         let sorted = mergeSameRow(lines).sorted { $0.rect.minY < $1.rect.minY }
         var blocks: [TextBlock] = []
         // 各ブロックの最後の行
         var lastLines: [TextLine] = []
 
         for line in sorted {
-            if let index = lastLines.indices.last(where: { continues(lastLines[$0], with: line) }) {
+            if let index = lastLines.indices.last(where: { continues(lastLines[$0], with: line, lineGap: lineGap) }) {
                 var block = blocks[index]
                 block.text = joined(block.text, line.text)
                 block.rect = block.rect.union(line.rect)
@@ -89,7 +97,7 @@ public enum TextBlockGrouper {
     // MARK: - 上下の行
 
     /// `next` が `previous` の次の行として続いているか
-    static func continues(_ previous: TextLine, with next: TextLine) -> Bool {
+    static func continues(_ previous: TextLine, with next: TextLine, lineGap: LineGapThreshold = .auto) -> Bool {
         let height = max(previous.rect.height, next.rect.height)
         guard height > 0 else { return false }
 
@@ -107,12 +115,20 @@ public enum TextBlockGrouper {
         // 全部大文字の見出し ("A CREST ON A NECKLACE") と、その下の普通の文は別の段落
         if isAllCaps(previous.text) != isAllCaps(next.text) { return false }
 
-        // 文の途中で改行されているのが明らかなら、行間が広め・文字の大きさが少しぶれていてもつなげる
-        if isMidSentence(previous.text, next.text) {
-            return pitch < height * 2.3 && heightsMatch(previous, next, limit: 2.0)
+        // 中心どうしの距離 = 文字の高さ + すき間 なので、すき間の倍率に 1 を足して比べる
+        let midSentence = isMidSentence(previous.text, next.text)
+        let maxPitch: CGFloat = switch lineGap {
+        case .auto: midSentence ? 2.3 : 1.8
+        case let .fontSizeMultiple(multiple): 1 + multiple
+        }
+        guard pitch < height * maxPitch else { return false }
+
+        // 文の途中で改行されているのが明らかなら、文字の大きさが少しぶれていてもつなげる
+        if midSentence {
+            return heightsMatch(previous, next, limit: 2.0)
         }
 
-        guard pitch < height * 1.8, heightsMatch(previous, next, limit: 1.4) else { return false }
+        guard heightsMatch(previous, next, limit: 1.4) else { return false }
         // メニューや一覧の項目が縦に並んでいるだけならつなげない
         return !looksLikeListItems(previous.text, next.text)
     }

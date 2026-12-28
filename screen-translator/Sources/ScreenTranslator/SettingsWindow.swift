@@ -19,6 +19,8 @@ struct SettingsView: View {
             Divider()
             WatchSection()
             Divider()
+            GroupingSection()
+            Divider()
             TranslationModelSection()
         }
         .padding(20)
@@ -191,6 +193,44 @@ private struct PlamoServerSettings: View {
 }
 
 /// 一定間隔で画面を読み直して訳を更新するモード
+/// 上下の行を別の段落に分ける、行と行のすき間の大きさ
+private struct GroupingSection: View {
+    @AppStorage(GroupingSettings.isManualKey) private var isManual = false
+    @AppStorage(GroupingSettings.multipleKey) private var multiple = GroupingSettings.defaultMultiple
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("段落の区切り")
+                .font(.headline)
+            Picker("区切り方", selection: $isManual) {
+                Text("自動").tag(false)
+                Text("すき間で指定").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 220)
+
+            if isManual {
+                HStack {
+                    Slider(value: $multiple, in: GroupingSettings.multipleRange, step: 0.1)
+                    Text("文字の高さの \(multiple, specifier: "%.1f") 倍")
+                        .monospacedDigit()
+                        .frame(width: 130, alignment: .trailing)
+                }
+                Text("上下の行のすき間がこれ以上あれば、別の文として訳します。文が途中で切れるときは大きく、関係ない文がつながるときは小さくしてください。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("行のすき間と文の中身 (文末の記号、次の行が小文字で始まるかなど) から判断します。ふつうはすき間が文字の高さの 0.8 倍、文の途中の改行なら 1.3 倍まで同じ文とみなします。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
 private struct WatchSection: View {
     @AppStorage(WatchSettings.enabledKey) private var isEnabled = false
     @AppStorage(WatchSettings.intervalKey) private var interval = WatchSettings.defaultInterval
